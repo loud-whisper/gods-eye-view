@@ -1,4 +1,5 @@
 import { cameraOf, findCamera, findFrame } from '../../render/rendererOf.js';
+import { selectedGroundPoints } from './placed.js';
 import {
   entityFollowTarget,
   followedOf,
@@ -56,6 +57,7 @@ import {
   trailBodySegments,
   trailHeadCurvePoints,
   trailHeadStartFix,
+  trailNewestMs,
   trailTimeAt,
 } from '../../data/trailContinuity.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
@@ -83,6 +85,11 @@ function aircraftPickId(hit) {
   if (!hit || hit.surface) return undefined;
   if (!hit.set) return hit.id || undefined;
   return isOtherTrackedIconSet(hit.set, 'flights') ? undefined : hit.id;
+}
+
+/** Convert reported metres to whole feet, preserving an unknown altitude. */
+function altitudeFeet(altitudeM) {
+  return Number.isFinite(altitudeM) ? Math.round(altitudeM * 3.28084) : null;
 }
 
 export function createTracking({
@@ -158,7 +165,7 @@ export function createTracking({
   function _contextSubjectMetadata(icao24) {
     const described = parts.queries._describeFlight(icao24);
     if (!described) return null;
-    const altFt = Math.round((described.altitudeM || 0) * 3.28084);
+    const altFt = altitudeFeet(described.altitudeM);
     const route =
       described.route && _routeIsPlausible(icao24, described.route)
         ? `${described.route.origin.code} → ${described.route.destination.code}`
@@ -187,7 +194,9 @@ export function createTracking({
         type: described.typeName || described.typeCode || '',
         altitude: described.onGround
           ? 'on ground'
-          : `${altFt.toLocaleString('en-US')} ft`,
+          : altFt === null
+            ? t('Alt unknown')
+            : `${altFt.toLocaleString('en-US')} ft`,
         speed: Number.isFinite(described.velocityMps)
           ? `${Math.round(described.velocityMps * 1.944)} kt`
           : '',
@@ -440,11 +449,25 @@ export function createTracking({
    * The time on its trail at which a host-supplied placement draws the
    * aircraft, read off the trail where it is drawn (`trailTimeAt`): such a
    * placement draws at a delay of its own, not this layer's. NaN when this
-   * layer's own motion draws it, or the trail has no pair to read.
+   * layer's own motion draws it, or the trail has no pair to read. A
+   * placement past the aircraft's newest fix is at that fix's time, or the
+   * trail's newest report when that is earlier.
    * @returns {number} Epoch ms or NaN.
    */
   function _placedTrailMs() {
     if (!parts.motion._trackedPlaced?.()) return NaN;
+    // Past its newest fix the aircraft is past every report up to that fix:
+    // where it is drawn says nothing more, and an earlier lap passing under
+    // it would be read as where it is. A report the track has from after
+    // that fix is still ahead of the aircraft.
+    if (parts.motion._trackedPlacedPast?.()) {
+      const history = flightState._positionHistory.get(
+        flightState._trackedIcao,
+      );
+      const fixMs = historyFixEpochMs(history?.[history.length - 1]);
+      const newestMs = trailNewestMs(flightState._trailFixes);
+      return Number.isFinite(fixMs) ? Math.min(newestMs, fixMs) : newestMs;
+    }
     return trailTimeAt(
       flightState._trailFixes,
       parts.motion._trackedDisplayCached(),
@@ -1001,16 +1024,15 @@ export function createTracking({
     // the ICAO hex, so a callsign-less enriched contact heads its readout with
     // the tail number rather than raw hex.
     const cs = parts.queries._contactLabel(icao24, info);
-    const altFt = info.onGround
-      ? null
-      : Math.round((info.altitude || 0) * 3.28084);
     // Flight levels are an aviation code; feet and knots read in the active
     // language ("0 фт · 1 уз").
     const quantity = (value, unit) =>
       `${formatNumber(value, { useGrouping: false })} ${unitLabel(unit)}`;
-    const fl =
-      altFt == null
-        ? t('On the ground')
+    const altFt = altitudeFeet(info.altitude);
+    const fl = info.onGround
+      ? t('On the ground')
+      : altFt === null
+        ? t('Alt unknown')
         : altFt >= 18000
           ? `FL${Math.round(altFt / 100)}`
           : quantity(altFt, 'ft');
@@ -1240,6 +1262,12 @@ export function createTracking({
     const iconPosition = icons.position(icao24, t, vec());
     const iconCourse = icons.course(icao24, t);
     flightState._displayCourse.set(icao24, iconCourse);
+    // The ground under it is asked for now, on its own: the next poll would
+    // ask only when it comes in, behind every other contact's cells, and
+    // until then nothing keeps a low aircraft over the ground.
+    services.groundFloor.resolveGroundFloorCells?.(
+      selectedGroundPoints(info, iconPosition),
+    );
     flightState._trackedIcao = icao24;
     parts.icons?._applyIconPresentation?.(icao24);
     _resetTrackedSelectionState(); // fresh selection: enter at the ENTER ceiling, full load-retry budget
@@ -1340,10 +1368,13 @@ export function createTracking({
     // A follow (Follow, voice, a share link) has no view of the plane to
     // keep: a billboard has a ~zero bounding sphere, so the renderer's default
     // follow distance is far too tight. It gets a calibrated viewFrom — behind
-    // + above, distance scaled to altitude — for a readable initial frame with
-    // surrounding context. (ENU: east=+X, north=+Y, up=+Z.)
+    // + above, distance scaled to the height it is drawn at — for a readable
+    // initial frame with surrounding context. (ENU: east=+X, north=+Y, up=+Z.)
     const followRange = Math.min(
-      Math.max((info.onGround ? 0 : info.altitude || 1500) * 1.1 + 2500, 3000),
+      Math.max(
+        (info.onGround ? 0 : (info.renderAltitudeM ?? 0)) * 1.1 + 2500,
+        3000,
+      ),
       30000,
     );
     const viewFrom = vec(0, -followRange * 0.8, followRange * 0.55);

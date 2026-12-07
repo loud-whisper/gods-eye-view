@@ -138,6 +138,11 @@ export const cardFactText = (card, field) =>
  */
 export function factLabel(fact) {
   if (fact?.label === 'Country') return t('Country', { context: 'place' });
+  // A drawn shape's size: plain "Area" and "Length" name other things too.
+  if (fact?.measure === true && fact.label === 'Area')
+    return t('Area', { context: 'measure' });
+  if (fact?.measure === true && fact.label === 'Length')
+    return t('Length', { context: 'measure' });
   return t(fact?.label || '', fact?.labelValues);
 }
 
@@ -928,10 +933,10 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    * An item's card model: a place's from the place card (it is no layer's
    * record), anything else's from its layer.
    */
-  const describeAny = (identity) =>
+  const describeAny = (identity, options) =>
     identity?.layerId === PLACE_LAYER
       ? describePlace(identity)
-      : describeEntity(dataManager(), identity);
+      : describeEntity(dataManager(), identity, options);
 
   /** A fresh description of an item, without making it the card (the dock). */
   function describe(identity) {
@@ -942,8 +947,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     }
   }
 
-  function read(identity) {
-    const next = describeAny(identity);
+  function read(identity, options) {
+    const next = describeAny(identity, options);
     if (!next) return false;
     card.value = markRaw(next);
     lost.value = false;
@@ -2075,8 +2080,19 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       keepHistory = false,
       keepMissionView = false,
       keepFollow = false,
+      requireLive = false,
     } = {},
   ) {
+    if (requireLive && identity?.layerId === 'local-firms') {
+      const fireLayer = layerOf('local-firms');
+      if (
+        !fireLayer ||
+        typeof fireLayer.getContextRecord !== 'function' ||
+        !fireLayer.getContextRecord(String(identity.id ?? ''))
+      ) {
+        return false;
+      }
+    }
     // A city row flies in (as its dot does) instead of opening a card;
     // there, the layer's own list takes over.
     const cityLayer = layerOf(identity?.layerId);
@@ -2100,7 +2116,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       }
     }
     const previous = card.value;
-    if (!read(identity)) return false;
+    if (!read(identity, { throwOnReadError: requireLive })) return false;
     if (previous?.key !== card.value?.key) cancelMapPick(previous);
     // A cue left for an earlier card does not play on this one.
     cuePlayed = controlsCue.value;
@@ -2186,6 +2202,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     const previous = card.value;
     if (!previous || previous.layerId !== identity?.layerId) return false;
     if (!read(identity)) return false;
+    requestLookups(identity);
     const entry = backTo.value;
     if (entry?.key === previous.key && card.value?.key !== previous.key)
       history.value = [
@@ -2365,8 +2382,19 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       keepHistory = false,
       keepMissionView = false,
       keepFollow = false,
+      requireLive = false,
     } = {},
   ) {
+    if (requireLive && identity?.layerId === 'local-firms') {
+      const fireLayer = layerOf('local-firms');
+      if (
+        !fireLayer ||
+        typeof fireLayer.getContextRecord !== 'function' ||
+        !fireLayer.getContextRecord(String(identity.id ?? ''))
+      ) {
+        return false;
+      }
+    }
     if (
       identity?.layerId === STREET_LEVEL_LAYER &&
       !layerOf(STREET_LEVEL_LAYER)?.isCity?.(identity.id)

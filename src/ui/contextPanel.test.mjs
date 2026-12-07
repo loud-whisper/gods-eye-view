@@ -808,6 +808,159 @@ test('the card says why a site gets only its centre, or no box', async (t) => {
   }
 });
 
+/** A fire card pressing "Recent imagery here", with the catalog in hand. */
+async function pressImageryHere(t) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const catalog = fakeCatalog();
+  const imagery = createRecentImageryLayer({
+    catalog,
+    renderer: fakeRenderer(),
+    thumbnails: fakeThumbnails(),
+    host: () => ({ collection: {}, kind: 'globe' }),
+    now: () => new Date('2026-09-21T15:00:00Z'),
+  });
+  imagery.setParams({ detail: '30m' });
+  const viewer = { camera: { flyTo() {} }, scene: { requestRender() {} } };
+  bindFakeCesiumCamera(viewer, { globe: fakeGlobePort() });
+  imagery.init(viewer);
+  // The fixture's manager reports the layer on; the layer itself must be.
+  imagery.enable();
+  t.after(() => {
+    imagery.destroy();
+    resetContextLists();
+  });
+  const site = [
+    [
+      [
+        [-110, 30],
+        [-109.95, 30],
+        [-109.95, 30.05],
+        [-110, 30.05],
+        [-110, 30],
+      ],
+    ],
+  ];
+  const fire = outlinedFire(Date.UTC(2026, 8, 15), { polygons: site });
+  const imageryRow = {
+    id: 'recent-imagery',
+    name: 'Recent Imagery',
+    enabled: true,
+    stats: {},
+    module: imagery,
+  };
+  const { $, cards } = fixture(t, [fire, imageryRow]);
+  cards.select(
+    { layerId: 'fire-perimeters', id: 'fixture-fire' },
+    { follow: false },
+  );
+  await nextTick();
+  $('[data-imagery-here]').click();
+  await turn();
+  await nextTick();
+  const note = () => $('#entity-card .entity-card__fly-note').textContent;
+  const answer = async (candidates) => {
+    catalog.searches
+      .at(-1)
+      .resolve({ candidates, truncated: false, errors: [] });
+    for (let i = 0; i < 3; i += 1) await turn();
+    await nextTick();
+  };
+  return { imagery, catalog, note, answer };
+}
+
+test('the card says when no clear day was found for its site', async (t) => {
+  const { catalog, note, answer } = await pressImageryHere(t);
+  assert.equal(note(), '', 'nothing to say while searching');
+  await answer([candidate('S30', '2026-09-20', 43)]);
+  assert.equal(catalog.searches.at(-1).request.days, 60, 'the look-back');
+  await answer([]);
+  assert.equal(note(), 'no clear day in 90 days · newest shown, 43% cloud');
+  t.mock.timers.tick(5000);
+  await nextTick();
+  assert.equal(
+    note(),
+    'no clear day in 90 days · newest shown, 43% cloud',
+    'it stays while the box is on screen',
+  );
+});
+
+test('the card line clears when another box is drawn', async (t) => {
+  const { imagery, note, answer } = await pressImageryHere(t);
+  await answer([candidate('S30', '2026-09-20', 43)]);
+  await answer([]);
+  assert.match(note(), /no clear day/);
+  imagery.setBox({ west: -100, south: 40, east: -99.9, north: 40.1 });
+  await turn();
+  await nextTick();
+  assert.equal(note(), '');
+});
+
+async function settledCloudyNote(t) {
+  const context = await pressImageryHere(t);
+  await context.answer([candidate('S30', '2026-09-20', 43)]);
+  await context.answer([]);
+  assert.equal(
+    context.note(),
+    'no clear day in 90 days · newest shown, 43% cloud',
+  );
+  return context;
+}
+
+test('the card line clears when the imagery layer is turned off', async (t) => {
+  const { imagery, note } = await settledCloudyNote(t);
+  imagery.disable();
+  await turn();
+  await nextTick();
+  assert.equal(note(), '');
+});
+
+test('Fly to keeps the card line', async (t) => {
+  const { note } = await settledCloudyNote(t);
+  const flyButton = [...document.querySelectorAll('#entity-card button')].find(
+    (button) => /Fly to/.test(button.textContent),
+  );
+  flyButton.click();
+  await turn();
+  await nextTick();
+  assert.equal(note(), 'no clear day in 90 days · newest shown, 43% cloud');
+});
+
+test('a refused site says why, not the previous site line', async (t) => {
+  const { imagery } = await settledCloudyNote(t);
+  const polygons = [
+    [
+      [
+        [10, 86],
+        [11, 86],
+        [11, 87],
+        [10, 87],
+        [10, 86],
+      ],
+    ],
+  ];
+  const polar = outlinedFire(Date.UTC(2026, 8, 15), { polygons });
+  const imageryRow = {
+    id: 'recent-imagery',
+    name: 'Recent Imagery',
+    enabled: true,
+    stats: {},
+    module: imagery,
+  };
+  const { $, cards } = fixture(t, [polar, imageryRow]);
+  cards.select(
+    { layerId: 'fire-perimeters', id: 'fixture-fire' },
+    { follow: false },
+  );
+  await nextTick();
+  $('[data-imagery-here]').click();
+  await turn();
+  await nextTick();
+  assert.equal(
+    $('#entity-card .entity-card__fly-note').textContent,
+    'Imagery stops at ±85.05° latitude',
+  );
+});
+
 test('a fire card with a date out of range offers its imagery undated', async (t) => {
   const imagery = createRecentImageryLayer({
     catalog: fakeCatalog(),
@@ -18170,4 +18323,37 @@ test('a search with Recent Imagery in Inspect adds no Recent Imagery item card',
   await settleInspectorIndex();
   const search = ids();
   assert.equal(search.includes('recent-imagery'), false);
+});
+
+test('an airborne aircraft with no reported altitude keeps its ring at the height it is drawn at', async (t) => {
+  const draw = fakeDrawPort();
+  const plane = {
+    ...flight('gps01', 30, 10),
+    altitudeM: null,
+    renderAltitudeM: 3000,
+    onGround: false,
+  };
+  const live = {
+    icao24: 'gps01',
+    latitude: 30,
+    longitude: 10,
+    altitudeM: null,
+    renderAltitudeM: 3000,
+    onGround: false,
+  };
+  const { cards } = fixture(
+    t,
+    [{ ...flightsOn([plane]), module: { getTrackedInfo: () => live } }],
+    { useInspector: true, draw },
+  );
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(100);
+  cards.select(
+    { layerId: 'flights', id: plane.id },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const ring = draw.set('context-radius-ring').items.get('radius');
+  assert.equal(ring.mode, 'draped');
+  assert.ok(Math.abs(toLonLatH(ring.positions[0]).height - 3000) < 1);
 });

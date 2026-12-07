@@ -1,4 +1,4 @@
 Upstream: https://github.com/bilawalsidhu/gods-eye-view
-Upstream commit: 84b323f38947c24770c20ca9a4d39fd0d0784add
-Preserved at: 2026-12-06T15:44:29Z
+Upstream commit: 616640bd029e622650982668f7bd7fa5125b6dcf
+Preserved at: 2026-12-07T19:46:18Z
 Note: upstream .github/workflows files are preserved under _upstream_workflows because GitHub blocks Actions tokens from writing third-party workflow files directly.

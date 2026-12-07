@@ -12,6 +12,10 @@
  * the map controller's own fallback to Google 3D is not, so a failing Esri
  * map is never retried in a loop.
  */
+import {
+  ARCHIVE_SATELLITES,
+  ARCHIVE_SATELLITE_IDS,
+} from '../../data/archiveSatellites.js';
 import { CMR_PAGE_SIZE, searchHls } from './catalog.js';
 import { NO_IMAGERY_HOST, resolveImageryHost } from '../../maps/imageryHost.js';
 import {
@@ -46,6 +50,10 @@ import {
   MAX_CLOUD_STEPS,
   maxCloudPercent,
   withinMaxCloud,
+  LOOKBACK_DAYS,
+  lookbackWindow,
+  olderClearDays,
+  daysBetween,
 } from './model.js';
 import { msg, t } from '../../i18n/index.js';
 import { exportGeometry } from './cogTiles.js';
@@ -60,6 +68,9 @@ import { heightsOf } from '../../queries/heights.js';
  * burst of key presses drapes only the day it lands on.
  */
 export const FOCUS_DEBOUNCE_MS = 250;
+const DAY_MS = 86_400_000;
+/** Context's clear-day read takes one Earth Search page (stac.js PAGE_SIZE). */
+const CLEAR_DAY_S2_ITEMS = 100;
 
 /** Quiet time after the last divider move before the split is published. */
 export const SPLIT_PUBLISH_MS = 400;
@@ -184,8 +195,25 @@ export function createRecentImageryLayer({
   let _candidates = [];
   /** The Max cloud limit in percent, or null for Any. */
   let _maxCloud = null;
+  /** The satellite filter, an ARCHIVE_SATELLITES id, or null for Any. */
+  let _satellite = null;
   let _truncated = false;
+  /** The final answer's Sentinel-2 cutoff: days on or before it may be missing. */
+  let _s2Cutoff = null;
+  /** The catalog window's final answer for this box has landed. */
+  let _answered = false;
   let _catalogErrors = [];
+  /**
+   * The search before the catalog window, for a box with no clear day in it:
+   * 'none' | 'searching' | 'done' | 'failed' | 'incomplete' (the 30-day
+   * answer failed, was capped or cut off) | 'skipped' (no optical source).
+   */
+  let _lookbackState = 'none';
+  let _lookbackAbort = null;
+  /** The last look-back answer, so a Max cloud change filters it again. */
+  let _lookbackAnswer = null;
+  /** Searches for pinned days from before the catalog window, by key. */
+  const _pinSearches = new Map();
   let _catalogError = null;
   let _searching = false;
   let _searchAbort = null;
@@ -310,13 +338,19 @@ export function createRecentImageryLayer({
     Boolean(PRODUCTS[candidate?.product]?.cog) &&
     thumbnailFor(candidate)?.status === 'error';
 
-  /** Under the Max cloud limit, or pinned: a filter never takes a pick away. */
-  const cloudListed = (candidate) =>
-    withinMaxCloud(candidate, _maxCloud) ||
+  /** Any satellite, or a day the chosen one took. */
+  const satelliteOn = (candidate) =>
+    _satellite === null || Boolean(candidate?.satellites?.includes(_satellite));
+  /**
+   * Under the Max cloud limit and taken by the satellite filter, or pinned:
+   * a filter never takes a pick away.
+   */
+  const filterListed = (candidate) =>
+    (withinMaxCloud(candidate, _maxCloud) && satelliteOn(candidate)) ||
     candidate.key === _assigned.a ||
     candidate.key === _assigned.b;
   const sourcedCandidates = () =>
-    _candidates.filter((c) => sourceOn(c) && cloudListed(c));
+    _candidates.filter((c) => sourceOn(c) && filterListed(c));
   /** Minus confirmed-empty days unless asked for. */
   const withoutEmpty = (list) =>
     _showUnavailable ? list : list.filter((c) => availability(c) !== 'empty');
@@ -352,7 +386,7 @@ export function createRecentImageryLayer({
     const preview =
       slot &&
       !activeSlotOf(_previewKey) &&
-      cloudListed(candidateFor(_previewKey) ?? {})
+      filterListed(candidateFor(_previewKey) ?? {})
         ? live(_previewKey)
         : null;
     if (preview) {
@@ -376,8 +410,13 @@ export function createRecentImageryLayer({
       return;
     }
     if (focusIndexIn(list) >= 0) return;
-    // A pin restored before its day is listed keeps focus while the search runs.
-    if (_searching && activeSlotOf(_focusKey) && !candidateFor(_focusKey))
+    // A pin restored before its day is listed keeps focus while the search
+    // (or its own day's search) runs.
+    if (
+      (_searching || _pinSearches.has(_focusKey)) &&
+      activeSlotOf(_focusKey) &&
+      !candidateFor(_focusKey)
+    )
       return;
     const previous = _candidates.findIndex((c) => c.key === _focusKey);
     let best = list[0];
@@ -398,20 +437,27 @@ export function createRecentImageryLayer({
     _focusKey = best.key;
   }
 
+  /**
+   * START HERE's ranking rules, shared with Context's clear-day row: 10 m
+   * first in automatic detail over a box within the 10 m limit, and a
+   * stricter Max cloud raises the bar for a clear day with it.
+   * @param {boolean} tenMetreArea
+   */
+  const rankRules = (tenMetreArea) => ({
+    tenMetre: !_detailManual && tenMetreArea ? 'prefer' : 'near',
+    ...(_maxCloud !== null && { maxCloud: Math.min(20, _maxCloud) }),
+  });
   const rank = (list) =>
     rankLatest(
       list
         .filter(
           (candidate) =>
-            !previewFailed(candidate) && withinMaxCloud(candidate, _maxCloud),
+            !previewFailed(candidate) &&
+            withinMaxCloud(candidate, _maxCloud) &&
+            satelliteOn(candidate),
         )
         .map(withAvailability),
-      {
-        truncated: _truncated,
-        tenMetre: preferTenMetre() ? 'prefer' : 'near',
-        // A stricter limit raises the bar for a clear day with it.
-        ...(_maxCloud !== null && { maxCloud: Math.min(20, _maxCloud) }),
-      },
+      { truncated: _truncated, ...rankRules(tenMetreBox()) },
     );
 
   /**
@@ -781,6 +827,10 @@ export function createRecentImageryLayer({
   }
 
   function resetCatalog() {
+    _answered = false;
+    _s2Cutoff = null;
+    _lookbackState = 'none';
+    _lookbackAnswer = null;
     _autoHeld = false;
     _s2Found = false;
     _nasaListed = false;
@@ -806,19 +856,188 @@ export function createRecentImageryLayer({
     if (needS2 || needNasa) void runSearch();
   }
 
+  function cancelLookback() {
+    _lookbackAbort?.abort();
+    _lookbackAbort = null;
+    if (_lookbackState === 'searching') _lookbackState = 'none';
+  }
+
+  /** The clear days of a look-back answer that may join the list. */
+  function clearOlderDays(candidates) {
+    return olderClearDays(
+      candidates.filter(
+        (candidate) =>
+          !PRODUCTS[candidate.product]?.overview && sourceOn(candidate),
+      ),
+      { maxCloud: _maxCloud === null ? undefined : Math.min(20, _maxCloud) },
+    );
+  }
+
+  /**
+   * Replace the listed older days with `older`. Pinned older days stay: a
+   * rule never takes a pick away. A pending, focused, followed or previewed
+   * day that is still listed keeps its place; the automatic pick is decided
+   * again only when the older days changed.
+   */
+  function setOlderDays(older) {
+    const keysBefore = olderKeys();
+    const pinned = new Set([_assigned.a, _assigned.b].filter(Boolean));
+    _candidates = mergeCandidates([
+      _candidates.filter((c) => !c.older || pinned.has(c.key)),
+      older,
+    ]);
+    if (olderKeys() === keysBefore) return;
+    if (!candidateFor(_pending?.key)) clearPending();
+    if (!candidateFor(_focusKey)) _focusKey = null;
+    if (!candidateFor(_followKey)) _followKey = null;
+    if (!candidateFor(_previewKey)) {
+      _previewKey = null;
+      _autoHeld = false;
+    }
+    if (!_autoHeld) updateAutoPreview();
+  }
+
+  const olderKeys = () =>
+    _candidates
+      .filter((c) => c.older)
+      .map((c) => c.key)
+      .join();
+
+  const lookbackSignature = () =>
+    `${boxSignature(_box)}|${s2Eligible()}|${_sources.hls}`;
+
+  /**
+   * With no clear day in the catalog window, look before it for up to
+   * LOOKBACK_KEEP clear ones; only on the window's final answer while the
+   * layer is on, and never after a failed, capped or cut-off answer, which
+   * says nothing of older days.
+   */
+  function reconsiderLookback() {
+    cancelLookback();
+    let older = [];
+    if (_enabled && _answered && !_searching && _box) {
+      const askS2 = s2Eligible();
+      const askHls = _sources.hls;
+      const inWindow = sourcedCandidates().filter((c) => !c.older);
+      if (rank(inWindow).reason === 'clear') _lookbackState = 'none';
+      else if (
+        _catalogError ||
+        _catalogErrors.length ||
+        _truncated ||
+        _s2Cutoff
+      )
+        _lookbackState = 'incomplete';
+      else if (!askS2 && !askHls) _lookbackState = 'skipped';
+      else if (_lookbackAnswer?.signature === lookbackSignature()) {
+        older = clearOlderDays(_lookbackAnswer.candidates);
+        _lookbackState = _lookbackAnswer.failed ? 'failed' : 'done';
+      } else void runLookback(askS2, askHls);
+    }
+    setOlderDays(older);
+  }
+
+  async function runLookback(askS2, askHls) {
+    const abort = new AbortController();
+    const signature = lookbackSignature();
+    _lookbackAbort = abort;
+    _lookbackState = 'searching';
+    let result = null;
+    try {
+      result = await search({
+        box: _box,
+        ...lookbackWindow(now()),
+        signal: abort.signal,
+        s2: askS2,
+        nasa: askHls,
+      });
+    } catch {
+      // Reported as a failed look-back below, unless it was cancelled.
+    }
+    if (abort.signal.aborted) return;
+    _lookbackAbort = null;
+    const failed =
+      !result ||
+      Boolean(result.errors?.length || result.truncated || result.s2Cutoff);
+    _lookbackAnswer = {
+      signature,
+      candidates: result?.candidates || [],
+      failed,
+    };
+    _lookbackState = failed ? 'failed' : 'done';
+    setOlderDays(clearOlderDays(_lookbackAnswer.candidates));
+    if (_enabled) {
+      syncRender();
+      requestThumbnails();
+    }
+    notify();
+  }
+
+  /** The first UTC day of the catalog window. */
+  const windowStart = () =>
+    utcDay(new Date(now().getTime() - (CATALOG_DAYS - 1) * DAY_MS));
+
+  /**
+   * A pinned day from before the catalog window (a shared link's) is
+   * searched on its own day: found, it joins the list as an older day;
+   * answered without it, the pin goes; a failed search keeps the pin.
+   */
+  async function searchPinnedDay(key) {
+    if (_pinSearches.has(key)) return;
+    const { product, day } = parseCandidateKey(key);
+    const abort = new AbortController();
+    _pinSearches.set(key, abort);
+    let result = null;
+    try {
+      result = await search({
+        box: _box,
+        now: new Date(`${day}T23:59:59Z`),
+        days: 1,
+        signal: abort.signal,
+        s2: product === 'S2',
+        nasa: product !== 'S2',
+      });
+    } catch {
+      // A failed search keeps the pin, as an unanswered catalog does.
+    }
+    if (abort.signal.aborted) return;
+    _pinSearches.delete(key);
+    if (!result) return;
+    const found = result.candidates?.find((c) => c.key === key);
+    if (found) {
+      _candidates = mergeCandidates([_candidates, [{ ...found, older: true }]]);
+      if (!_focusKey) _focusKey = key;
+    } else if (!(result.errors || []).some((e) => e.product === product)) {
+      let dropped = false;
+      for (const slot of SLOT_IDS)
+        if (_assigned[slot] === key) {
+          _assigned[slot] = null;
+          dropped = true;
+        }
+      if (dropped) publish(['a', 'b'], 'programmatic');
+    } else return;
+    if (_enabled) {
+      syncRender();
+      requestThumbnails();
+    }
+    notify();
+  }
+
   function cancelSearch() {
+    cancelLookback();
+    for (const abort of _pinSearches.values()) abort.abort();
+    _pinSearches.clear();
     _searchAbort?.abort();
     _searchAbort = null;
     _searching = false;
   }
 
   /**
-   * A clicked or followed day the cloud limit now hides leaves the map, and
+   * A clicked or followed day the filters now hide leaves the map, and
    * a click's hold goes with it, so the automatic preview can take its slot.
    * Focus on the hidden day moves to that new pick.
    */
   function dropHiddenPreview() {
-    const hidden = (key) => key && !cloudListed(candidateFor(key) ?? {});
+    const hidden = (key) => key && !filterListed(candidateFor(key) ?? {});
     if (hidden(_pending?.key)) clearPending();
     if (hidden(_followKey)) _followKey = null;
     if (hidden(_previewKey)) {
@@ -855,8 +1074,19 @@ export function createRecentImageryLayer({
       refresh && (!askedS2 || !final || !answered('S2'))
         ? _candidates.filter((c) => c.product === 'S2')
         : [];
-    _candidates = mergeCandidates([result?.candidates || [], keptS2]);
+    const pinnedOlder = _candidates.filter(
+      (c) => c.older && (c.key === _assigned.a || c.key === _assigned.b),
+    );
+    _candidates = mergeCandidates([
+      result?.candidates || [],
+      keptS2,
+      pinnedOlder,
+    ]);
     _truncated = Boolean(result?.truncated);
+    if (final) {
+      _s2Cutoff = cutoff;
+      _answered = true;
+    }
     _catalogErrors = result?.errors || [];
     _lastUpdate = Date.now();
     if (final && askedS2 && answered('S2')) _s2Found = true;
@@ -865,6 +1095,11 @@ export function createRecentImageryLayer({
       const key = _assigned[slot];
       if (!key || candidateFor(key)) continue;
       const { product, day } = parseCandidateKey(key);
+      // An early answer cannot rule out a day from before the window.
+      if (day < windowStart() && (product !== 'S2' || tenMetreAllowed(_box))) {
+        if (final) void searchPinnedDay(key);
+        continue;
+      }
       if (
         product === 'S2'
           ? final &&
@@ -935,6 +1170,7 @@ export function createRecentImageryLayer({
         _searching = false;
       }
     }
+    if (_searchAbort === null) reconsiderLookback();
     syncRender();
     requestThumbnails();
     notify();
@@ -1451,9 +1687,11 @@ export function createRecentImageryLayer({
     },
 
     /**
-     * The catalog read behind `clearDayIn`: both HLS collections over `box`
-     * in the layer's window, one CMR page each, without choosing the box or
-     * changing what the layer shows.
+     * The catalog read behind `clearDayIn`, over `box` in the layer's window,
+     * without choosing the box or changing what the layer shows: one Earth
+     * Search page while Sentinel-2 is on (the search skips boxes past the
+     * 10 m limit), and one CMR page per HLS collection while HLS is on. No
+     * connection is opened to the Sentinel-2 files, which only a tap reads.
      * @param {object} box Degrees box.
      * @param {{ signal?: AbortSignal }} [options]
      * @returns {Promise<object | null>} The catalog answer, or null when the
@@ -1467,44 +1705,78 @@ export function createRecentImageryLayer({
         days: CATALOG_DAYS,
         now: now(),
         signal,
-        s2: false,
-        nasa: true,
+        s2: s2Supported && _sources.s2,
+        nasa: _sources.hls,
         maxRecords: CMR_PAGE_SIZE,
+        s2MaxItems: CLEAR_DAY_S2_ITEMS,
+        preconnect: false,
       });
       signal?.throwIfAborted();
       return found;
     },
 
     /**
-     * The newest clear day over `view` in a `readClearDays` answer for a box
-     * that holds it, by the layer's coverage and cloud rules.
+     * The clear day over `view` in a `readClearDays` answer for a box that
+     * holds it, picked by START HERE's rules (`rankRules`, Max cloud
+     * included): 10 m days count only over a view within the 10 m limit.
      * @param {object | null} answer
      * @param {object} view Degrees box.
      * @returns {{ day: string, resolutionM: number } | null} Null when no day
-     *   is clear, or none among the days a capped read holds whole. When a
-     *   collection failed, the day comes from the one that answered.
-     * @throws {Error} When a collection failed and no day is clear: nothing
-     *   is known then.
+     *   is clear, none among the days a capped read holds whole, or a 30 m day
+     *   would win while the capped Earth Search page may have left out the
+     *   10 m day START HERE opens on. When a NASA collection failed, the day
+     *   comes from the one that answered.
+     * @throws {Error} When a collection failed and no day is clear, or Earth
+     *   Search failed and a 30 m day would win: nothing is known then.
      */
     clearDayIn(answer, view) {
       if (!answer) return null;
-      const { candidate, reason } = rankLatest(hlsDaysOver(answer, view));
-      if (reason === 'clear')
-        return {
-          day: candidate.day,
-          resolutionM: PRODUCTS[candidate.product].resolutionM,
-        };
-      if (answer.errors?.length) throw new Error('Imagery catalog unavailable');
-      return null;
+      const tenMetreView = tenMetreAllowed(view);
+      const days = hlsDaysOver(answer, view).filter(
+        (c) =>
+          withinMaxCloud(c, _maxCloud) &&
+          satelliteOn(c) &&
+          (!PRODUCTS[c.product].cog || tenMetreView),
+      );
+      const rules = rankRules(tenMetreView);
+      const { candidate, reason } = rankLatest(days, rules);
+      const failed = () => new Error('Imagery catalog unavailable');
+      if (reason !== 'clear') {
+        if (answer.errors?.length) throw failed();
+        return null;
+      }
+      const resolutionM = PRODUCTS[candidate.product].resolutionM;
+      // A 10 m day START HERE would take over this one may lie on or before
+      // the Earth Search cut: in automatic detail any clear one, else one
+      // within a day of this day. None can while a Landsat or VIIRS
+      // satellite is chosen.
+      const cut = answer.s2Cutoff;
+      const tenMetreUnread =
+        tenMetreView &&
+        (_satellite === null || _satellite.startsWith('S2')) &&
+        resolutionM > 10 &&
+        cut &&
+        (rules.tenMetre === 'prefer' ||
+          dayTime(candidate.day) - DAY_MS <= dayTime(cut));
+      if (tenMetreUnread) {
+        if (answer.errors?.some((e) => e.product === 'S2')) throw failed();
+        return null;
+      }
+      return { day: candidate.day, resolutionM };
     },
 
     /**
-     * The UTC day the clear-day window ends on, or null while the HLS source
-     * is off: no 30 m day can be offered then.
+     * The clear-day window: the UTC day it ends on and the sources it reads,
+     * as one key ("2026-12-03 s2+hls"), or null while neither the 10 m nor
+     * the 30 m source is on: no clear day can be offered then.
      * @returns {string | null}
      */
     clearDayWindow() {
-      return _sources.hls ? utcDay(now()) : null;
+      const read = [
+        s2Supported && _sources.s2 && 's2',
+        _sources.hls && 'hls',
+      ].filter(Boolean);
+      return read.length ? `${utcDay(now())} ${read.join('+')}` : null;
     },
 
     /** A 10 km box centred on a point. */
@@ -1717,6 +1989,7 @@ export function createRecentImageryLayer({
       }
       updateAutoPreview();
       searchForMissing();
+      reconsiderLookback();
       publish(['detail', 'viirs']);
       if (_enabled) {
         syncRender();
@@ -1861,8 +2134,25 @@ export function createRecentImageryLayer({
         cloudHiddenCount:
           _maxCloud === null
             ? 0
+            : withoutEmpty(
+                _candidates.filter((c) => sourceOn(c) && satelliteOn(c)),
+              ).filter((candidate) => !filterListed(candidate)).length,
+        satellite: _satellite,
+        /** The satellites the source-on days came from, in display order. */
+        satellites: ARCHIVE_SATELLITE_IDS.filter((id) =>
+          _candidates.some(
+            (c) =>
+              sourceOn(c) &&
+              availability(c) !== 'empty' &&
+              c.satellites?.includes(id),
+          ),
+        ),
+        /** Days with imagery that only the satellite filter keeps off the list. */
+        satelliteHiddenCount:
+          _satellite === null
+            ? 0
             : withoutEmpty(_candidates.filter(sourceOn)).filter(
-                (candidate) => !cloudListed(candidate),
+                (candidate) => !satelliteOn(candidate),
               ).length,
         showUnavailable: _showUnavailable,
         hiddenCount: _showUnavailable
@@ -1878,9 +2168,16 @@ export function createRecentImageryLayer({
           ? {
               key: ranked.candidate.key,
               reason: ranked.reason,
+              day: ranked.candidate.day,
+              ageDays: daysBetween(ranked.candidate.day, now()),
+              cloud: ranked.candidate.cloud?.max ?? null,
               ...(ranked.finer && { finer: true }),
             }
           : null,
+        lookback: {
+          state: _lookbackState,
+          days: _lookbackState === 'done' ? LOOKBACK_DAYS : CATALOG_DAYS,
+        },
         mode: _mode,
         pins: { a: imageSnapshot(_assigned.a), b: imageSnapshot(_assigned.b) },
         preview: {
@@ -2039,9 +2336,22 @@ export function createRecentImageryLayer({
             changed = true;
           }
         }
+        if (
+          params.satellite === 'any' ||
+          Object.hasOwn(ARCHIVE_SATELLITES, params.satellite ?? '')
+        ) {
+          const satellite =
+            params.satellite === 'any' ? null : params.satellite;
+          if (satellite !== _satellite) {
+            _satellite = satellite;
+            dropHiddenPreview();
+            changed = true;
+          }
+        }
         if (incomingBox && applyBox(incomingBox)) _boxOrigin = origin;
         if (changed) updateAutoPreview();
         searchForMissing();
+        if (changed) reconsiderLookback();
         // Read before the pins so a link's framing is in place when its
         // comparison first renders. Local storage never keeps the split, so
         // only a non-default value can have come from a link.
@@ -2096,6 +2406,7 @@ export function createRecentImageryLayer({
         viirs: false,
         detail: _detailManual ? (tierOf() ?? sourceSet()) : 'auto',
         maxCloud: _maxCloud === null ? 'any' : String(_maxCloud),
+        satellite: _satellite ?? 'any',
       };
     },
 
@@ -2119,7 +2430,7 @@ export function createRecentImageryLayer({
         boxes?.some((box) => boxKey(box) === key);
       const usable = (candidate) =>
         sourceOn(candidate) &&
-        cloudListed(candidate) &&
+        filterListed(candidate) &&
         PRODUCTS[candidate.product] &&
         availability(candidate) !== 'empty';
       const newest = (list) =>
