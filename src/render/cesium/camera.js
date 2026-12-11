@@ -283,6 +283,8 @@ export function createCesiumCamera({
     delete controlsPart.controls.keepEarthFramed;
   if (capabilities && !capabilities.has('northLock'))
     delete controlsPart.controls.northLocked;
+  if (capabilities && !capabilities.has('zoomAnchor'))
+    delete controlsPart.controls.zoomAnchor;
 
   // The flight this port started, while it is in progress. Cesium cancels
   // a flight in progress when another starts, including one started on
@@ -572,21 +574,6 @@ export function createCesiumCamera({
     pose() {
       // Each caller gets objects of its own.
       return copyPose(sharedPose());
-    },
-    /** Copy the current camera eye position in ECEF into `out` (Float64Array(3) or {x,y,z}) with zero allocations. */
-    positionInto(out) {
-      const p = camera.positionWC;
-      if (!p) return null;
-      if (out instanceof Float64Array) {
-        out[0] = p.x;
-        out[1] = p.y;
-        out[2] = p.z;
-        return out;
-      }
-      out.x = p.x;
-      out.y = p.y;
-      out.z = p.z;
-      return out;
     },
   };
   /**
