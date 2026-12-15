@@ -1,7 +1,7 @@
 import { distance } from '../../geo/vector.js';
 import { canvasOf, findCamera } from '../../render/rendererOf.js';
 import { t, msg } from '../../i18n/index.js';
-import { vesselCockpitInfo } from './cockpitSubject.js';
+import { vesselCockpitInfo, vesselRecordFixAgeSec } from './cockpitSubject.js';
 import { finiteNumber } from './records.js';
 import {
   NON_VESSEL_STYLES,
@@ -30,6 +30,7 @@ import {
 import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { declareDetectionFields } from '../../data/detectionFields.js';
+import { IconSizer } from '../../data/iconTrueSize.js';
 
 /**
  * A vessel's detection object, kept across passes. Made with every field a
@@ -131,6 +132,7 @@ export function createQueries({
 
   /** A record as a radar row; a ship with no id still needs a key of its own. */
   function radarContact(record, index) {
+    const stale = (record.missedRefreshes || 0) > 0;
     return {
       id: record.id ? String(record.id) : `unkeyed:${index}`,
       name: radarName(record),
@@ -140,7 +142,11 @@ export function createQueries({
       heading: finiteNumber(record.heading),
       type: String(record.type || ''),
       color: radarColor(record),
-      stale: (record.missedRefreshes || 0) > 0,
+      stale,
+      // How old the fix of a vessel missing from recent refreshes is.
+      ...(stale
+        ? { fixAgeSec: vesselRecordFixAgeSec(record, vesselState.recordsNow()) }
+        : {}),
     };
   }
 
@@ -175,6 +181,8 @@ export function createQueries({
 
   /** Camera pose and viewport height for true-size bracket sizing, read once per sweep. */
   const view = { pose: null, viewportHeight: 0 };
+  // Sizes each vessel's bracket against the camera a pass reads once.
+  const sizer = new IconSizer();
 
   function readCameraPosition() {
     if (!state.viewer) return null;
@@ -259,16 +267,18 @@ export function createQueries({
       );
       detectionObjects.set(record, object);
     }
-    const eyePos = camPos === undefined ? readCameraPosition() : camPos;
-    const rangeM = eyePos ? distance(eyePos, position) : NaN;
+    // A lone lookup reads the camera itself; a pass has set the sizer.
+    if (camPos === undefined) {
+      const eye = readCameraPosition();
+      sizer.view(view.pose, eye, view.viewportHeight);
+    }
     object.position = position;
     components.rendering.sizeDetectionBracket(
       object,
       record,
-      rangeM,
       position,
       view.pose,
-      view.viewportHeight,
+      sizer,
     );
     object.skipLabel = record === state.selectedRecord;
     object.shipType = record.type;
@@ -1021,6 +1031,9 @@ export function createQueries({
       const record = state.selectedRecord;
       const info = vesselCockpitInfo(record);
       if (!info || groundPending(record)) return null;
+      // The time its fix's age counts to: the world's while following the
+      // clock.
+      info.fixAgeNowMs = vesselState.recordsNow();
       // The surface under it and its mark's height as the layer draws it: a
       // station's ground, a SAR aircraft's reported altitude, else the water
       // (read without moving the level the drawing keeps for the ship).
@@ -1156,6 +1169,7 @@ export function createQueries({
       const start = seed % stride;
 
       const camPos = readCameraPosition();
+      sizer.view(view.pose, camPos, view.viewportHeight);
       const selected = state.selectedRecord;
       const selectedObject = selected
         ? detectableObject(selected, camPos)

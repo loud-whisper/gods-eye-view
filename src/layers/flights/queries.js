@@ -1,12 +1,13 @@
 import { findCamera, findFrame, rendererOf } from '../../render/rendererOf.js';
 import {
-  cssMetersPerPixel,
-  iconDrawnPx,
-  iconNearFarScale,
+  IconSizer,
   sizeOrientedBracket,
   VIEW_GLYPH_FADE_MAX_PX,
 } from '../../data/iconTrueSize.js';
-import { aircraftRecessionScale } from '../../data/aircraftRecession.js';
+import {
+  aircraftRecessionFrame,
+  getAircraftRecessionParams,
+} from '../../data/aircraftRecession.js';
 import { aircraftViewFrame } from '../../data/aircraftViews.js';
 import { fleetModelSet } from '../../data/fleetModels.js';
 import { headingFrame, modelIsRendering } from '../../data/modelRecord.js';
@@ -15,7 +16,7 @@ import {
   GLYPH_HALF_EXTENT,
 } from '../../data/aircraftIconArt.js';
 import { displayedKinematics } from '../../data/motionModel.js';
-import { toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
+import { LonLat, toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
 import {
   clone,
   distance as distanceBetween,
@@ -44,6 +45,22 @@ import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { matchesFlightFilter } from './categories.js';
 import { isSimulated } from './recordPolicy.js';
 import { declareDetectionFields } from '../../data/detectionFields.js';
+
+// An aircraft's degrees, worked out into this one kept LonLat and copied to
+// its detection object (see LonLat).
+const flightLonLat = new LonLat();
+
+/**
+ * Set a pass's sizer: the camera, and how aircraft recede at its height.
+ * @param {IconSizer} sizer
+ */
+function seenSizer(sizer, camPose, camPos, vpHeight) {
+  sizer.view(camPose, camPos, vpHeight);
+  sizer.recedeBy(
+    aircraftRecessionFrame(camPose?.height),
+    getAircraftRecessionParams(),
+  );
+}
 
 /**
  * An aircraft's detection object, kept across passes. Made with every field
@@ -185,6 +202,12 @@ export function createQueries({
    * @returns {string} Trimmed string, or '' if falsy.
    */
 
+  /** How old a tracked plane's newest report is on the layer's clock, ms. */
+  function trackedReportAgeMs(icao24) {
+    const at = parts.motion._lastReportEpochMs?.(icao24);
+    return Number.isFinite(at) ? Math.max(0, flightState.now() - at) : null;
+  }
+
   function _toCleanText(value) {
     return String(value || '').trim();
   }
@@ -293,6 +316,9 @@ export function createQueries({
         flightState.records.missingPolls.get(icao24) ||
         flightState.feed._backoff,
       ),
+      // How old its newest position report (else its last contact) is on
+      // the layer's own clock, ms; null when neither is known.
+      reportAgeMs: trackedReportAgeMs(icao24),
       // This poll's transponder broadcast (not sticky; see records.js).
       squawk: info?.squawk ?? null,
       emergency: info?.emergency ? { ...info.emergency } : null,
@@ -709,6 +735,7 @@ export function createQueries({
       camPose,
       vpHeight,
       viewHolder,
+      sizer,
     ) {
       if (
         flightState._cockpitContactMode &&
@@ -770,7 +797,13 @@ export function createQueries({
         : Number.NaN;
       // Renderer-owned tight pixel footprint matching `aircraftIconLayer` GPU sizing.
       const item = icons.item?.(icao24);
-      const mpp = cssMetersPerPixel(camPose, pos, vpHeight);
+      // Sized through the pass's kept sizer: no number is passed to or
+      // returned from a call per aircraft (each would be boxed).
+      sizer.posX = pos.x;
+      sizer.posY = pos.y;
+      sizer.posZ = pos.z;
+      sizer.measure(item?.scaleByDistance);
+      const mpp = sizer.metersPerPixel;
       if (
         modelOwnsVisual &&
         drawnModel &&
@@ -794,14 +827,19 @@ export function createQueries({
           drawnMpp,
         );
       } else if (item && camPos) {
-        const range = distanceBetween(camPos, pos);
-        const rangeScale = iconNearFarScale(item.scaleByDistance, range);
-        const limbScale = isTracked
-          ? 1
-          : aircraftRecessionScale(range, camPose?.height);
-        const symPx =
-          (item.size?.[0] ?? 20) * (item.scale ?? 1) * rangeScale * limbScale;
-        const drawnPx = iconDrawnPx(symPx, item.trueSizeM, mpp);
+        let limbScale = 1;
+        if (!isTracked) {
+          sizer.measureRecede();
+          limbScale = sizer.recedeScale;
+        }
+        sizer.symPx =
+          (item.size?.[0] ?? 20) *
+          (item.scale ?? 1) *
+          sizer.nearFarScale *
+          limbScale;
+        sizer.trueSizeM = item.trueSizeM > 0 ? item.trueSizeM : 0;
+        sizer.drawn();
+        const drawnPx = sizer.drawnPx;
         const half =
           Math.ceil((drawnPx * GLYPH_HALF_EXTENT) / AIRCRAFT_ICON_VIEW) + 2;
         object.bracketHalfWidth = object.bracketHalfHeight = half;
@@ -863,7 +901,12 @@ export function createQueries({
       object.countryCode = info?.countryCode || '';
       object.originCountry = info?.originCountry || '';
       object.military = Boolean(info?.military || isMilitaryIcao?.(icao24));
-      toLonLatInto(pos, object);
+      flightLonLat.x = pos.x;
+      flightLonLat.y = pos.y;
+      flightLonLat.z = pos.z;
+      toLonLatInto(flightLonLat, flightLonLat);
+      object.lon = flightLonLat.lon;
+      object.lat = flightLonLat.lat;
       const altitude = info?.onGround ? 0 : info?.altitude;
       object.altitude = altitude;
       const interestDirty =
@@ -918,6 +961,7 @@ export function createQueries({
         vpHeight: 0,
         occluder: null,
         holder: { view: null },
+        sizer: new IconSizer(),
       });
       if (!Number.isInteger(pass) || seen.pass !== pass) {
         const viewer = flightState._viewer;
@@ -929,6 +973,7 @@ export function createQueries({
           : 0;
         seen.occluder = parts.icons._occluder();
         seen.holder.view = null;
+        seenSizer(seen.sizer, seen.camPose, seen.camPos, seen.vpHeight);
         seen.pass = Number.isInteger(pass) ? pass : Number.NaN;
       }
       return this._buildDetectableFlight(
@@ -940,6 +985,7 @@ export function createQueries({
         seen.camPose,
         seen.vpHeight,
         seen.holder,
+        seen.sizer,
       );
     },
 
@@ -978,6 +1024,8 @@ export function createQueries({
       const ids = icons.idList ? icons.idList() : icons.ids();
       const holder = (flightState._viewScratch ??= { view: null });
       holder.view = null;
+      const sizer = (flightState._iconSizer ??= new IconSizer());
+      seenSizer(sizer, camPose, camPos, vpHeight);
       let count = 0;
       for (let i = start; i < ids.length; i += stride) {
         const object = this._buildDetectableFlight(
@@ -989,6 +1037,7 @@ export function createQueries({
           camPose,
           vpHeight,
           holder,
+          sizer,
         );
         if (!object) continue;
         result[count++] = object;
@@ -1663,6 +1712,8 @@ export function createQueries({
         count: Math.max(0, flightState.feed._count - _simulatedDrawn()),
         lastUpdate: flightState.feed._lastUpdate,
         stale: flightState.feed._backoff,
+        // A snapshot of unknown time: its age is unknown.
+        ...(flightState.feed._timeUnknown && { dataAt: null }),
         error: flightState.feed._lastError,
         status: flightState.feed._lastStatus,
         retryInSec,

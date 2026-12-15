@@ -239,7 +239,16 @@ export const useRunsStore = defineStore('gev-runs', () => {
           .map((control) => [control.param, params[control.param]]),
       );
       settings[workflowId] = { ...defaultParams(def), ...shown };
-    } else settingsOf(def);
+    } else {
+      const kept = settingsOf(def);
+      // A workflow placed by its fields (Directions) opens with its places
+      // empty, waiting for the first pick: the last run's places would make
+      // one new pick run at once with the other old one. Its other settings
+      // stay; opened again while it shows, it keeps what is typed.
+      if (def.placedByFields && workflowId !== setupWorkflowId.value)
+        for (const control of def.controls ?? [])
+          if (control.kind === 'place') kept[control.param] = null;
+    }
     const given =
       place?.scope && typeof place.label === 'string' && place.label
         ? {
@@ -518,15 +527,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
         origin: 'ui',
         replaces: runId,
       });
-    if (record.live) {
-      try {
-        const run = host.runs.reopen?.(runId) ?? null;
-        reveal(runId);
-        return run ? { run } : { error: new Error('The run is starting') };
-      } catch (error) {
-        return { error };
-      }
-    }
+    if (record.live) return reopenLive(runId);
     const { workflowId, resolvedInput } = record;
     return start({
       workflowId,
@@ -536,16 +537,27 @@ export const useRunsStore = defineStore('gev-runs', () => {
     });
   }
 
+  /** A live run searches its own place anew and stays the same run. */
+  function reopenLive(runId) {
+    try {
+      const run = host.runs.reopen?.(runId) ?? null;
+      reveal(runId);
+      return run ? { run } : { error: new Error('The run is starting') };
+    } catch (error) {
+      return { error };
+    }
+  }
+
   /**
    * Hide on map / Show on map: a live run lets go of the map or takes it
-   * again; a tool run hides or draws its overlays.
+   * again, on the place it ran on; a tool run hides or draws its overlays.
    */
   function toggleOnMap(runId) {
     const record = host?.runs.get(runId);
     if (!record) return;
     if (record.live) {
       if (record.liveOn) host.runs.stopLive?.(runId);
-      else if (!going(record)) runAgain(runId);
+      else if (!going(record)) reopenLive(runId);
       return;
     }
     if (record.artifactsShown) host.runs.hideArtifacts(runId);
