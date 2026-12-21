@@ -119,7 +119,9 @@ export function boundedLabel(value, max) {
     .replace(/\s+/g, ' ')
     .trim();
   if (text.length <= max) return text;
-  return `${text.slice(0, max - 1).trimEnd()}…`;
+  // Never keep half of a surrogate pair (an emoji).
+  const cut = text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '');
+  return `${cut.trimEnd()}…`;
 }
 
 /** Collapse whitespace and control characters, and bound a spoken label. */
@@ -377,15 +379,18 @@ const ERROR_PATTERNS = [
 
 /** A tool error as the card shows it. */
 function shownError(error) {
-  if (typeof error !== 'string' || !error) return null;
-  const known = KNOWN_ERRORS.get(error);
+  if (typeof error !== 'string') return null;
+  // Strip external bidi controls (a geocoder's place name) before t() adds its own isolates.
+  const text = error.replace(/\p{Bidi_Control}/gu, '');
+  if (!text) return null;
+  const known = KNOWN_ERRORS.get(text);
   if (known) return t(known);
   for (const [pattern, show] of ERROR_PATTERNS) {
-    const match = pattern.exec(error);
+    const match = pattern.exec(text);
     const shown = match ? show(match) : null;
     if (shown) return shown;
   }
-  return translateKnown(error);
+  return translateKnown(text);
 }
 
 // The card wraps a failed result's lines rather than cutting them: a
@@ -1028,6 +1033,12 @@ function annotateMap(result) {
   };
 }
 
+/** How the spoken line names a filtered field a record has no value for. */
+const UNKNOWN_VALUE_WORDS = Object.freeze({
+  routeDestination: 'destination',
+  routeOrigin: 'origin',
+});
+
 function analystQuery(result) {
   if (!result?.ok || result.cancelled) return null;
   const headline = analystHeadline(result);
@@ -1064,6 +1075,18 @@ function analystQuery(result) {
     outsideCount > 0
       ? ` ${result.outsideView.complete === false ? 'At least ' : ''}${outsideCount.toLocaleString('en-US')} outside the view.`
       : '';
+  // Records with no value for a filtered field are not counted; say how many.
+  const unknownWords = [
+    ...new Set(
+      Object.keys(result.summary?.unknown || {}).map(
+        (field) => UNKNOWN_VALUE_WORDS[field] || 'value',
+      ),
+    ),
+  ];
+  const unknownRecords = result.summary?.unknownRecords;
+  const unknown = unknownRecords
+    ? ` ${unknownRecords.toLocaleString('en-US')} not counted: ${unknownWords.join(' or ')} unknown.`
+    : '';
   // Layers whose read failed, said apart from those still loading.
   const failedLayers = (
     Array.isArray(result.layersUnavailable) ? result.layersUnavailable : []
@@ -1078,7 +1101,7 @@ function analystQuery(result) {
     ? ` ${sentence(spokenLabel(result.coverageNote, 240))}`
     : '';
   return {
-    say: `${answer}${result.partial ? ` ${missing}` : ''}${outside}${filtered}${failed}${coverageNote}`,
+    say: `${answer}${result.partial ? ` ${missing}` : ''}${unknown}${outside}${filtered}${failed}${coverageNote}`,
   };
 }
 
@@ -1198,7 +1221,7 @@ const STEP_TITLES = Object.freeze({
   spotlight_entities: msg('Spotlight matching entities'),
   clear_spotlight: msg('Clear spotlight'),
   next_iss_pass: msg('Next ISS pass'),
-  next_satellite_pass: msg('Next pass of a satellite'),
+  next_satellite_pass: msg('Satellite overhead pass'),
   run_workflow: msg('Run a workflow'),
 });
 

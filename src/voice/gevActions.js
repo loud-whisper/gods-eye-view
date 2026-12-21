@@ -772,8 +772,8 @@ export function createGevActionRunner({
 
   /**
    * An analyst answer over Flights while its filter is set says so: the
-   * filter (`flightsFilter`) and a short note (`flightsFilterNote`), also put
-   * first in the card's caveat, since hidden flights are not counted.
+   * filter (`flightsFilter`) and a short note (`flightsFilterNote`), also the
+   * first note of the card's caveat, since hidden flights are not counted.
    * @param {object} result
    */
   function withFlightFilter(result, requestedLayers) {
@@ -800,7 +800,7 @@ export function createGevActionRunner({
       answer.display = {
         ...answer.display,
         caveat: answer.display.caveat
-          ? `${flights.note} ${answer.display.caveat}`
+          ? `${flights.note}; ${answer.display.caveat}`
           : flights.note,
       };
     return answer;
@@ -3472,6 +3472,8 @@ export function createGevActionRunner({
               preResolvedArea?.area?.name ||
               effectiveScope?.name ||
               null;
+            const scopeLevel =
+              preResolvedRegion?.level || preResolvedArea?.area?.level || null;
             const scopeLabel = scopeName
               ? `over ${scopeName}`
               : 'in the requested area';
@@ -3520,6 +3522,7 @@ export function createGevActionRunner({
               summary: { count: null },
               display: {
                 scope: scopeLabel,
+                ...(scopeLevel ? { areaLevel: scopeLevel } : {}),
                 caveat: `${loadingIds.map(layerName).join(', ')} still loading for ${scopeName || 'this area'}${unready.layersUnavailable ? `; ${unready.layersUnavailable.map(layerName).join(', ')} unavailable` : ''}${unready.coverageNote ? `; ${unready.coverageNote}` : ''}`,
               },
               coverage: {
@@ -3535,6 +3538,7 @@ export function createGevActionRunner({
               ),
               ...(didAutoFly ? { autoFlew: true } : {}),
               ...(turned || {}),
+              layersStillLoading: loadingIds,
             };
           }
           return {
