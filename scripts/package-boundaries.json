@@ -86,8 +86,7 @@
       "src/render/rendererOf.js",
       "src/sources/infrastructureData.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/styles/styleStages.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -265,6 +264,7 @@
       "src/ui/cockpitLauncherFocus.js",
       "src/ui/cockpitPresentation.js",
       "src/ui/cockpitRollingValue.js",
+      "src/ui/contextDockTop.js",
       "src/ui/contextEvents.js",
       "src/ui/contextLists.js",
       "src/ui/contextRadius.js",
@@ -582,6 +582,7 @@
       "src/time/ageUnit.js",
       "src/ui/useAgeTick.js",
       "src/ui/ageTick.js",
+      "src/ui/importAccept.js",
       "src/ui/worldAgeWatch.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
@@ -634,7 +635,6 @@
       "src/globeInView.js",
       "src/maps/attribution.js",
       "src/render/cesium/applicationViewer.js",
-      "src/render/cesium/bandedUpload.js",
       "src/render/cesium/bufferReadCopies.js",
       "src/render/cesium/imageryLookAhead.js",
       "src/render/cesium/internals.js",
@@ -972,6 +972,7 @@
       "server/providers/places/routes.js",
       "src/data/approxDistance.js",
       "src/data/distanceFormat.js",
+      "src/data/osmFacts.js",
       "src/data/osmPresets.js",
       "src/data/placeProviderPayloads.js",
       "src/data/routeSteps.js",
@@ -1110,6 +1111,7 @@
       "src/data/feedState.js",
       "src/data/installationFeedback.js",
       "src/data/layerSnapshot.js",
+      "src/data/osmFacts.js",
       "src/hudLayoutPolicy.js",
       "src/hudSummaryResponse.js",
       "src/i18n/locale.js",
@@ -1203,6 +1205,32 @@
       "src/ui/rightPanelRail.js"
     ],
     "external": []
+  },
+  "imagery-split": {
+    "exports": ["./ui/imagery-split"],
+    "modules": [
+      "src/i18n/index.js",
+      "src/i18n/locale.js",
+      "src/i18n/locales/ar.json",
+      "src/i18n/locales/de.json",
+      "src/i18n/locales/es.json",
+      "src/i18n/locales/fr.json",
+      "src/i18n/locales/he.json",
+      "src/i18n/locales/it.json",
+      "src/i18n/locales/ja.json",
+      "src/i18n/locales/pt.json",
+      "src/i18n/locales/ru.json",
+      "src/i18n/locales/sv.json",
+      "src/i18n/locales/uk.json",
+      "src/i18n/locales/zh-CN.json",
+      "src/i18n/locales/zh-Hant.json",
+      "src/i18n/shippedLocales.js",
+      "src/ui/i18n.js",
+      "src/ui/imagerySplit.js",
+      "src/ui/stores/imagerySplit.js",
+      "src/ui/vueRuntime.js"
+    ],
+    "external": ["pinia", "vue", "vue-i18n"]
   },
   "visual-input": {
     "exports": ["./ui/input"],
@@ -1722,8 +1750,7 @@
       "src/ui/rail/panelContent.js",
       "src/ui/styleOrder.js",
       "src/ui/unitLabels.js",
-      "src/time/worldClock.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/time/worldClock.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2072,6 +2099,7 @@
       "src/ui/contextActions.js",
       "src/ui/contextCard.js",
       "src/ui/contextControls.js",
+      "src/ui/contextDockTop.js",
       "src/ui/contextEvents.js",
       "src/ui/contextLayerChanges.js",
       "src/ui/contextListBody.js",
@@ -2261,8 +2289,7 @@
       "src/geo/lowPrecisionSun.js",
       "src/ui/ageTick.js",
       "src/ui/followAboveSheet.js",
-      "src/ui/worldAgeWatch.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/ui/worldAgeWatch.js"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -2488,8 +2515,7 @@
       "src/ui/views/SceneOptions.vue",
       "src/ui/views/SceneShotList.vue",
       "src/ui/vueRuntime.js",
-      "src/view/index.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/view/index.js"
     ],
     "external": ["cesium", "kdbush", "pinia", "vue", "vue-i18n"]
   },
@@ -2716,8 +2742,7 @@
       "src/ui/contextTime.js",
       "src/ui/dataAge.js",
       "src/ui/unitLabels.js",
-      "src/time/timedReads.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/time/timedReads.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2919,8 +2944,7 @@
       "src/ui/ageTick.js",
       "src/ui/contextTime.js",
       "src/ui/dataAge.js",
-      "src/ui/unitLabels.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/ui/unitLabels.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3136,8 +3160,7 @@
       "src/time/worldClock.js",
       "src/ui/ageTick.js",
       "src/ui/contextTime.js",
-      "src/ui/dataAge.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/ui/dataAge.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3214,7 +3237,6 @@
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/appRenderer.js",
       "src/render/cesium/applicationViewer.js",
-      "src/render/cesium/bandedUpload.js",
       "src/render/cesium/bufferReadCopies.js",
       "src/render/cesium/camera.js",
       "src/render/cesium/cameraControls.js",
@@ -3405,8 +3427,7 @@
       "src/sky/icrf.js",
       "src/sky/stars.js",
       "src/sources/retryAfter.js",
-      "src/time/frameWait.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/time/frameWait.js"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
@@ -3632,8 +3653,7 @@
       "src/time/ageUnit.js",
       "src/time/worldClock.js",
       "src/ui/ageTick.js",
-      "src/ui/dataAge.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/ui/dataAge.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3797,8 +3817,7 @@
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/time/worldClock.js",
-      "src/ui/unitLabels.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/ui/unitLabels.js"
     ],
     "external": ["cesium", "kdbush", "satellite.js"]
   },
@@ -3919,8 +3938,7 @@
       "src/render/rendererOf.js",
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
-      "src/time/worldClock.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/time/worldClock.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -4055,8 +4073,7 @@
       "src/sources/retryAfter.js",
       "src/sources/vectorTiles.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/styles/styleStages.js"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
@@ -4318,8 +4335,7 @@
       "src/time/ageUnit.js",
       "src/ui/ageTick.js",
       "src/ui/contextTime.js",
-      "src/ui/dataAge.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/ui/dataAge.js"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
@@ -4555,8 +4571,7 @@
       "src/render/recession.js",
       "src/render/rendererOf.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/styles/styleStages.js"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "hls.js", "kdbush", "pbf"]
   },
@@ -4715,8 +4730,7 @@
       "src/sources/retryAfter.js",
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
-      "src/time/worldClock.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/time/worldClock.js"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -4968,8 +4982,7 @@
       "src/sources/radioBrowser.js",
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
-      "src/ui/radioTunerModel.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/ui/radioTunerModel.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -5228,8 +5241,7 @@
       "src/render/occlusion/depthProbe.js",
       "src/render/recession.js",
       "src/render/rendererOf.js",
-      "src/sources/retryAfter.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/sources/retryAfter.js"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
@@ -5262,6 +5274,7 @@
       "src/data/local_data/natural_earth/names/zh-CN.json",
       "src/data/local_data/natural_earth/names/zh-Hant.json",
       "src/data/naturalEarthNames.js",
+      "src/data/osmFacts.js",
       "src/data/railTimeZones.js",
       "src/data/retryableLoad.js",
       "src/geo/lowPrecisionSun.js",
@@ -5387,6 +5400,8 @@
       "src/data/detectionPhases.js",
       "src/data/detectionSource.js",
       "src/data/grownColumn.js",
+      "src/data/osmFacts.js",
+      "src/data/osmRelation.js",
       "src/ui/stores/areas.js",
       "src/ui/areaHighlight.js",
       "scripts/qa-street-level.mjs",
@@ -5592,6 +5607,7 @@
       "src/data/geoImportFeatures.js",
       "src/data/geoImportFit.js",
       "src/data/geoImportImages.js",
+      "src/data/geoImportPictures.js",
       "src/data/geoImportPins.js",
       "src/data/geoImportProjection.js",
       "src/data/geoImportShapefile.js",
@@ -6771,6 +6787,7 @@
       "src/ui/contextActions.js",
       "src/ui/contextCard.js",
       "src/ui/contextControls.js",
+      "src/ui/contextDockTop.js",
       "src/ui/contextEvents.js",
       "src/ui/contextLayerChanges.js",
       "src/ui/contextListBody.js",
@@ -6816,6 +6833,7 @@
       "src/ui/kit/UiButton.vue",
       "src/ui/kit/UiCheckbox.vue",
       "src/ui/kit/UiCloseButton.vue",
+      "src/ui/kit/UiDialog.vue",
       "src/ui/kit/UiEmpty.vue",
       "src/ui/kit/UiIcon.vue",
       "src/ui/kit/UiRail.vue",
@@ -7034,6 +7052,7 @@
       "src/voice/layerSummary.js",
       "src/voice/narration.js",
       "src/voice/osmActions.js",
+      "src/voice/osmQuestion.js",
       "src/voice/panel/actionObserver.js",
       "src/voice/panel/host.js",
       "src/voice/panel/inactivity.js",
@@ -7125,8 +7144,7 @@
       "src/data/local_data/natural_earth/names/zh-CN.json",
       "src/data/local_data/natural_earth/names/zh-Hant.json",
       "src/data/naturalEarthNames.js",
-      "src/time/timedReads.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/time/timedReads.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -7212,6 +7230,7 @@
       "src/data/detectionSource.js",
       "src/data/grownColumn.js",
       "src/data/floorPins.js",
+      "src/data/osmFacts.js",
       "src/keyholeFade.js",
       "src/cityPois.js",
       "src/cockpitMath.js",
@@ -7306,6 +7325,7 @@
       "src/data/geoImportFeatures.js",
       "src/data/geoImportFit.js",
       "src/data/geoImportImages.js",
+      "src/data/geoImportPictures.js",
       "src/data/geoImportPins.js",
       "src/data/geoImportProjection.js",
       "src/data/geoImportShapefile.js",
@@ -8152,8 +8172,7 @@
       "src/cockpitSubjects.js",
       "src/ui/ageTick.js",
       "src/layers/flights/trackedCues.js",
-      "src/time/timedReads.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/time/timedReads.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8329,8 +8348,7 @@
       "src/sources/requestDeadline.js",
       "src/sources/retryAfter.js",
       "src/sources/sourceSlot.js",
-      "src/sources/vectorTiles.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/sources/vectorTiles.js"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -8484,8 +8502,7 @@
       "src/render/occlusion/depthProbe.js",
       "src/render/recession.js",
       "src/render/rendererOf.js",
-      "src/ui/navigationController.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/ui/navigationController.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -8930,6 +8947,7 @@
   "voice-action-schemas": {
     "exports": ["./voice/action-schemas"],
     "modules": [
+      "src/data/osmFacts.js",
       "src/hudLayoutPolicy.js",
       "src/voice/actionSchemas.js",
       "src/voice/areaCandidateContract.js",
@@ -8964,6 +8982,7 @@
       "src/data/local_data/natural_earth/names/zh-CN.json",
       "src/data/local_data/natural_earth/names/zh-Hant.json",
       "src/data/naturalEarthNames.js",
+      "src/data/osmFacts.js",
       "src/data/railTimeZones.js",
       "src/data/retryableLoad.js",
       "src/geo/lowPrecisionSun.js",
@@ -9367,6 +9386,7 @@
     "exports": ["./sources/osm-feature-query"],
     "modules": [
       "server/providers/overpass/osmFeatures.js",
+      "src/data/osmFacts.js",
       "src/data/osmPresets.js"
     ],
     "external": []
@@ -9621,8 +9641,7 @@
       "src/time/worldClock.js",
       "src/ui/ageTick.js",
       "src/ui/contextTime.js",
-      "src/ui/dataAge.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/ui/dataAge.js"
     ],
     "external": ["cesium", "kdbush", "pbf"]
   },
@@ -9789,8 +9808,7 @@
       "src/time/worldClock.js",
       "src/ui/ageTick.js",
       "src/ui/contextTime.js",
-      "src/ui/dataAge.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/ui/dataAge.js"
     ],
     "external": ["cesium", "kdbush", "pbf"]
   },
@@ -10025,6 +10043,7 @@
       "src/data/imageryExtensions.js",
       "src/data/layerState.js",
       "src/data/layerStateTokenReservations.json",
+      "src/data/osmFacts.js",
       "src/data/satelliteClassMask.js",
       "src/data/spotlight.js",
       "src/data/vesselTypes.js",
@@ -10067,6 +10086,7 @@
       "src/data/geoImportFeatures.js",
       "src/data/geoImportFit.js",
       "src/data/geoImportImages.js",
+      "src/data/geoImportPictures.js",
       "src/data/geoImportPins.js",
       "src/data/geoImportProjection.js",
       "src/data/geoImportShapefile.js",
@@ -10166,8 +10186,7 @@
       "src/render/rendererOf.js",
       "src/sources/httpBody.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/styles/styleStages.js"
     ],
     "external": ["cesium", "kdbush", "proj4"]
   },
@@ -10381,10 +10400,14 @@
   "tools-services": {
     "exports": ["./tools/services"],
     "modules": [
+      "src/data/adminBoundaries.js",
       "src/data/aircraftEmergency.js",
       "src/data/ambientLabelOverlay.js",
       "src/data/approxDistance.js",
       "src/data/archiveSatellites.js",
+      "src/data/areaGeometry.js",
+      "src/data/areaResolver.js",
+      "src/data/areaStore.js",
       "src/data/bundledJson.js",
       "src/data/commonsVesselPhoto.js",
       "src/data/displayText.js",
@@ -10392,9 +10415,15 @@
       "src/data/imageryExtensions.js",
       "src/data/imagingSensors.js",
       "src/data/installationNames.js",
+      "src/data/local_data/natural_earth/countries.json",
+      "src/data/local_data/natural_earth/marine.json",
+      "src/data/local_data/natural_earth/regions.json",
+      "src/data/local_data/natural_earth/states_provinces.json",
       "src/data/local_data/osm_military_names/names.json",
+      "src/data/local_data/us_census_counties/counties.json",
       "src/data/militaryInstallationData.js",
       "src/data/militaryNames.js",
+      "src/data/naturalEarthRegions.js",
       "src/data/photoUrl.js",
       "src/data/planespottersPhoto.js",
       "src/data/retryableLoad.js",
@@ -10478,9 +10507,11 @@
       "src/sources/vectorTiles.js",
       "src/sources/windBody.js",
       "src/tools/catalog.js",
+      "src/tools/outlines.js",
       "src/tools/places.js",
       "src/tools/schema.js",
-      "src/tools/services.js"
+      "src/tools/services.js",
+      "src/voice/areaCandidateContract.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf"]
   },
