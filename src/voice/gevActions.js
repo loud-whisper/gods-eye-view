@@ -37,6 +37,7 @@ import { usePanelChromeStore } from '../ui/stores/panelChrome.js';
 import { useRunsStore } from '../ui/stores/runs.js';
 import { IMAGERY_WORKFLOW } from '../ui/imageryHere.js';
 import { useEntityCardStore } from '../ui/stores/entityCard.js';
+import { useAreasStore } from '../ui/stores/areas.js';
 import { useLayerCountsStore } from '../ui/stores/layerCounts.js';
 import { useSpaceMissionsStore } from '../ui/stores/spaceMissions.js';
 import {
@@ -168,6 +169,7 @@ import { isPickedWorldPosition } from '../data/scenePick.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import { watchCameraOwner } from '../navigationPolicy.js';
 import { CALL_TURN_MS } from './realtimeProtocol.js';
+import { HIGHLIGHT_COLOR } from '../annotations/annotationPalette.js';
 import * as defaultAnnotationResolver from '../annotations/annotationResolver.js';
 import { normalizeRadioCountryInput } from '../data/radioCountry.js';
 import { TR3B_CLASS } from '../data/tr3bRegistry.js';
@@ -597,6 +599,9 @@ export function createGevActionRunner({
     placeSearch,
     annotationResolver,
     openCard: () => useEntityCardStore(applicationPinia()).card,
+    selectedAircraft: () => selectedAircraftNow(dataManager),
+    openAreaPage: (markId) =>
+      useAreasStore(applicationPinia()).openArea(`drawn:${markId}`),
     ...(areaOptions || {}),
   });
   const searchOsmFeatures = osmSearch || createOsmFeatureSource();
@@ -4733,6 +4738,26 @@ function riddenAircraft(dataManager, styleManager) {
   }
 }
 
+/** The aircraft selected on the map as a flight-time area reads it, or null. */
+function selectedAircraftNow(dataManager) {
+  const target = selectedCockpitTarget(dataManager);
+  if (!target) return null;
+  const id = target.id.toLowerCase();
+  const record = (
+    dataManager.layers
+      .get(target.layerId)
+      .module.getAnalystRecords?.(ANALYST_RECORD_CAP) || []
+  ).find((row) => String(row?.icao24 || '').toLowerCase() === id);
+  return Number.isFinite(record?.lat) && Number.isFinite(record?.lon)
+    ? {
+        lat: record.lat,
+        lon: record.lon,
+        label: record.callsign || record.registration || target.id,
+        aircraftClass: record.aircraftClass,
+      }
+    : null;
+}
+
 function selectedCockpitTarget(dataManager) {
   const selected = getSelectedEntityContext({ dataManager });
   if (!selected || !['flights', 'military'].includes(selected.layerId))
@@ -4759,10 +4784,19 @@ function clampStr(value, max) {
   return trimmed.length > max ? trimmed.slice(0, max) : trimmed;
 }
 
+/**
+ * Whether a mark points at one thing, so it takes the highlight green when no
+ * colour is asked for. Arrows, routes and bare labels stay neutral, and a
+ * district is a boundary, which keeps its own colour.
+ */
+const pointsAtThing = ({ type, entityKind }) =>
+  ['area', 'highlight', 'pin'].includes(type) && entityKind !== 'district';
+
 /** Bound the free-text + array sizes inside one annotation spec before it reaches the engine. */
 function sanitizeAnnotationSpec(spec) {
   if (!spec || typeof spec !== 'object') return spec;
   const out = { ...spec };
+  if (!out.color && pointsAtThing(out)) out.color = HIGHLIGHT_COLOR;
   if (typeof out.target === 'string')
     out.target = clampStr(out.target, MAX_TARGET_LEN);
   if (typeof out.toTarget === 'string')
@@ -4810,6 +4844,9 @@ async function annotateMap(annotations, args = {}, reportProgress = () => {}) {
     };
   }
   const requests = raw.map(sanitizeAnnotationSpec);
+  // One thing pointed at is the answer: its label is a speech bubble.
+  if (requests.length === 1 && requests[0]?.color === HIGHLIGHT_COLOR)
+    requests[0].bubble = true;
   const firstTarget = requests.find((spec) => spec?.target || spec?.label);
   reportProgress('resolve', firstTarget?.target || firstTarget?.label || '');
   const result = await annotations.annotate(requests, {

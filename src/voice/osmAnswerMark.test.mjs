@@ -150,6 +150,46 @@ test('the answer is marked by its number, and the list and its pins stay', async
   assert.equal(marks[1].osmId, second.id, '"the second one" still means it');
 });
 
+test('what is pointed at takes the highlight green, unless a colour is asked for', async () => {
+  const { run, marks } = await conversation();
+  const at = { latitude: 38.75, longitude: -9.18 };
+  await run('annotate_map', {
+    annotations: [
+      { type: 'area', target: 'A stadium', entityKind: 'building' },
+      { type: 'pin', ...at },
+      { type: 'highlight', ...at },
+      { type: 'pin', ...at, color: 'red' },
+      { type: 'area', target: 'Alvalade', entityKind: 'district' },
+      { type: 'arrow', target: 'A stadium', toTarget: 'Alvalade' },
+      { type: 'label', ...at, label: 'A note' },
+    ],
+  });
+  assert.deepEqual(
+    marks.map(({ color }) => color),
+    [
+      'highlight',
+      'highlight',
+      'highlight',
+      'red',
+      undefined,
+      undefined,
+      undefined,
+    ],
+  );
+});
+
+test('one thing pointed at speaks in a bubble; several, or another colour, do not', async () => {
+  const { run, marks } = await conversation();
+  const pin = { type: 'pin', latitude: 38.75, longitude: -9.18, label: 'A, 1' };
+  await run('annotate_map', { annotations: [pin] });
+  await run('annotate_map', { annotations: [pin, pin] });
+  await run('annotate_map', { annotations: [{ ...pin, color: 'red' }] });
+  assert.deepEqual(
+    marks.map(({ bubble }) => bubble === true),
+    [true, false, false, false],
+  );
+});
+
 test('pins follow the last numbered list, and earlier places are marked by id', async () => {
   const { run, areaId, marks, pins, referents } = await conversation();
   const found = await run('osm_query', { what: 'hospitals', areaId });
