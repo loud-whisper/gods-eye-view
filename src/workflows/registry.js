@@ -56,8 +56,18 @@ export const WORKFLOW_FRAMES = Object.freeze([
   'item',
   'none',
 ]);
-/** The TOOLS sections that list a workflow's row outside Workflows. */
-export const WORKFLOW_SECTIONS = Object.freeze(['imagery']);
+/**
+ * The TOOLS sections that list a workflow's row outside Workflows, in panel
+ * order: what the workflow looks at.
+ */
+export const WORKFLOW_SECTIONS = Object.freeze([
+  'map',
+  'imagery',
+  'movement',
+  'heat',
+  'places',
+  'cameras',
+]);
 /** The control kinds that pick among their `options`. */
 const OPTION_KINDS = Object.freeze([
   'select',
@@ -200,6 +210,8 @@ function defineControl(id, control) {
  *   pass" asks for the ISS); each counts as a phrase (see defaultParams).
  * - `summary`: one English sentence on what a run finds, shown with its
  *   Setup (optional; `msg()`-marked for translation).
+ * - `needs`: one English sentence on how to get a place it can run on, said
+ *   after a refusal of one it cannot (optional; `msg()`-marked).
  * - `icon`: a Material Symbols name for its row (optional).
  * - `group`: one of WORKFLOW_GROUPS.
  * - `timeLimitMs`: how long a run may take before it is stopped (optional;
@@ -222,6 +234,8 @@ function defineControl(id, control) {
  *   (optional).
  * - `section`: the TOOLS section that lists its row, one of
  *   WORKFLOW_SECTIONS; without it, the row is under Workflows.
+ * - `inTools`: false for a workflow that nothing in TOOLS can start (its runs
+ *   come from a button elsewhere): it gets no row there. True by default.
  * - `runWhenSet`: for a workflow placed by its own `place` fields (its only
  *   scope is `global`; `placedByFields` on the definition), Setup runs it as
  *   soon as the last place is set, unless another field was changed first.
@@ -268,6 +282,7 @@ export function defineWorkflow({
   tool,
   title,
   summary,
+  needs,
   icon,
   phrases = [],
   phraseParams = {},
@@ -283,6 +298,7 @@ export function defineWorkflow({
   live,
   frame,
   section,
+  inTools = true,
   buffer = true,
   runWhenSet = false,
   timeLimitMs,
@@ -324,8 +340,9 @@ export function defineWorkflow({
     fail(id, `frame must be one of ${WORKFLOW_FRAMES.join(', ')}`);
   if (section !== undefined && !WORKFLOW_SECTIONS.includes(section))
     fail(id, `section must be one of ${WORKFLOW_SECTIONS.join(', ')}`);
+  if (typeof inTools !== 'boolean') fail(id, 'inTools must be true or false');
   if (typeof title !== 'string' || !title) fail(id, 'needs a title');
-  for (const [key, value] of Object.entries({ summary, icon }))
+  for (const [key, value] of Object.entries({ summary, needs, icon }))
     if (value !== undefined && (typeof value !== 'string' || !value))
       fail(id, `${key} must be text`);
   if (
@@ -426,6 +443,7 @@ export function defineWorkflow({
       : { tool }),
     title,
     ...(summary ? { summary } : {}),
+    ...(needs ? { needs } : {}),
     ...(icon ? { icon } : {}),
     phrases: Object.freeze([
       ...new Set([...phrases.map(phraseKey), ...Object.keys(presets)]),
@@ -453,6 +471,7 @@ export function defineWorkflow({
     ...(timeLimitMs === undefined ? {} : { timeLimitMs }),
     ...(frame ? { frame } : {}),
     ...(section ? { section } : {}),
+    ...(inTools ? {} : { inTools: false }),
     ...(toArgs ? { toArgs } : {}),
     ...(toolFor ? { toolFor } : {}),
     ...(collect ? { collect } : {}),
