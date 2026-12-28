@@ -125,6 +125,13 @@ mutators call `governorRequestRender`. Any NEW per-frame visual animation MUST
 register a hold; any new discrete scene mutation MUST request a frame —
 `scripts/qa-perf.mjs` checks both. Hidden tabs stop the render loop.
 
+A Street Traffic road pass gives the page a turn about every 4 ms
+(`src/layers/traffic/slices.js`) while it parses road records, places them on
+the ground and chooses the ones in view, and ends at that turn when a newer
+view has replaced it. A record keeps its cut pieces and its label for as long
+as its tile is cached, and unchanged flow lines give the same records, so a
+pass over the same tiles reads only the ground heights again.
+
 Traffic holds continuous rendering only while enabled with shown animated dots, a pulsing jam heat-line, or road lines whose geometry is still building (replaced lines stay drawn until their successors are ready, so a rebuild never blinks; one set builds at a time, and of the rebuilds asked for meanwhile only the newest runs, when that build finishes; turning lines off removes them at once); hidden dots (`dots` off) and settled flow lines hold nothing. Empty and high-altitude views release the hold. A failed load leaves no hold only when no animated content is retained: if an earlier load succeeded, ingestion keeps its animated points and the hold stays. Population admission reacquires the hold and resets animation time. Clear, disable, and destroy also release it. Retained fading dots keep animation alive until they are removed. When the last point leaves mid height correction, the correction is settled at once, before the hold is released, so it cannot keep the layer reporting loading.
 
 AIS vessels do not hold the loop while enabled: the layer requests a frame for
@@ -328,7 +335,7 @@ the same name contain that anchor, the lookup stays unresolved rather than
 selecting the largest entry. Natural outlines try exact names before aliases and
 broader suffix variants, and strait names in other spellings ("Strait of Taiwan",
 "Bab al-Mandab") find the same polygon. Straits with no polygon and outline-less
-natural features resolve to approximate circles (see the voice areas section). Follow-ups retain boundary provenance, and cancelled
+natural features resolve to approximate circles (see the voice areas section); typed coordinates resolve to a 10 km circle around the point. Follow-ups retain boundary provenance, and cancelled
 lookups preserve the previous analyst cohort and boundary source. Navigation
 search keeps a successful geocode, with no search or view-based region recovery.
 
@@ -2478,9 +2485,11 @@ area, so for the same aircraft at the same positions the two counts agree. The
 outline answers only the place the geocoder found: one that holds the
 geocoder's point, and for a country or a state one the geocoder types as such
 (England, a country in the packs, may be typed as a state), so a city that
-shares a name with its state ("New York") or its island ("Ibiza") keeps its box. Any
-other place name, and a name the packs do not carry (they match English
-names), is counted over a box around it, and the summary says so ("in a box
+shares a name with its state ("New York") or its island ("Ibiza") keeps its box. A
+name in another language is the place the geocoder found for it: "Sverige" is
+counted inside the outline of Sweden, by the geocoder's English name for it or
+the country's code. Any other place name, and one the packs do not carry under
+either name, is counted over a box around it, and the summary says so ("in a box
 around Copenhagen, not its outline") with `counted_over` `place_box`.
 `vessels_in_area` counts every place name over its box, and its summary and
 `counted_over` say so in the same way.
@@ -5582,6 +5591,33 @@ The images are periodically updated road-condition photographs, not continuous
 video; camera poses use the existing low-confidence heading prior.
 `CCTV_LITHUANIA_MAX_SOURCES` sets its cap (default 400, bounded to 1–1000).
 
+## Auckland NZTA CCTV source pack
+
+This pack is off unless `CCTV_AUCKLAND_ENABLED=1`, and operators must have
+NZTA permission for projecting imagery onto 3D surfaces. It uses the documented
+[Traffic and Travel API](https://www.trafficnz.info/service/traffic/rest/4/cameras/all)
+rather than the Journeys website's map-data-cache asset; Journeys terms
+clause 5.2(b) prohibits unauthorised automated access.
+A keyless API does not imply permission to republish projected images.
+
+The API returns `response.camera[]`; `region.id === 2` selects Auckland.
+Cameras with `offline` or `underMaintenance` set, or outside the metro bounds,
+are dropped. Still-image URLs are synthesized from a validated API `id` at
+`https://www.trafficnz.info/camera/<id>.jpg`, never from `imageUrl`.
+The `direction` field produces high-confidence headings when specific.
+The nearest 120 cameras across five metro anchors load by default;
+`CCTV_AUCKLAND_MAX_SOURCES` sets a cap of 8–200, sharing the global budget.
+
+The [NZTA API terms](https://nzta.govt.nz/about-us/our-data-and-official-information/use-our-data/terms-of-use)
+allow publication under conditions: third-party operators register and accept
+the terms (2(c)), data stays timely and accurate (3(a)), imagery is displayed
+without changing its manner or format (3(b)(i)), and rights notices remain
+intact (4(a)(ii)). Projection changes the presentation, so an operator must
+confirm permission with NZTA before enabling that behavior. Attribution to
+Waka Kotahi NZ Transport Agency is required. The frame proxy relays stills on
+demand and does not archive them; trafficnz.info sends no cache header, so the
+proxy serves them `no-store`.
+
 ## Taiwan CCTV source pack
 
 The CCTV catalog includes Taiwan national freeway cameras from the Freeway Bureau, MOTC. The app first reads the daily MOTC 2.0 CCTV.xml table with a keyless HTTPS request, a 15-second deadline, a 6 MiB response cap, and the shared 15-minute cache. If that catalog is unreachable and no last-good source list exists, the loader uses the Highway Bureau’s public provincial-road CCTV XML feed at https://cctv-maintain.thb.gov.tw/opendataCCTVs.xml. The fallback is capped by the same Taiwan source limit and hourly retry backoff; its MJPEG feeds are restricted to the eight cctv-ss01 through cctv-ss08.thb.gov.tw HTTPS servers. The frame proxy returns one bounded JPEG from each stream, not an unbounded video response. The Highway Bureau open-data page states XML downloads are free and asks users to attribute the source; the app credits Highway Bureau, MOTC. These are provincial-road cameras, not a replacement for the national freeway cameras. CCTV_TAIWAN_ENABLED=0 disables both feeds; CCTV_TAIWAN_MAX_SOURCES sets the shared cap (default 600, bounded to 1–2000), and CCTV_TAIWAN_URL overrides the Freeway Bureau table URL.
@@ -8222,7 +8258,7 @@ its criteria cannot be silently ignored.
 | Satellites                           | CelesTrak TLE + SATCAT; classified satellites from amateur observers (SeeSat-L); bundled UCS pack (purpose)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `src/data/satellites.js`                                                                                                     | `/api/celestrak` + `/api/celestrak-satcat` + `/api/satellites/classified`                                                    | 120s                                                                                                                                                                                  |
 | Space Missions (30d)                 | Launch Library 2 + CelesTrak                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `src/data/rocketLaunches.js`                                                                                                 | `/api/launches` + `/api/celestrak/active`                                                                                    | 5 min                                                                                                                                                                                 |
 | Traffic                              | Selectable TomTom / OpenStreetMap / Hybrid roads; optional TomTom flow (BYOK)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `src/data/traffic.js`                                                                                                        | browser-direct OpenFreeMap tiles; `/api/tomtom` for flow                                                                     | viewport-driven; capped tile cache                                                                                                                                                    |
-| CCTV                                 | Austin + Caltrans (CA) + TfL London + Ontario 511 + Fintraffic (FI) + DriveBC (BC) + TxDOT (TX) + Estonia (Tallinn, Tarktee) + Live Traffic NSW + Open Calgary Open Data + Statens vegvesen (NO, stills + live HLS, Kartverket ground heights) + King County (WA) Open Data + WSDOT (WA) Open Data + Illinois DOT Gateway (IL) + NYC DOT TMC (opt-in) + City of Toronto RESCU + Catalonia (Servei Català de Trànsit) + Iceland (Vegagerðin / IRCA) + Luxembourg (CITA motorway stills) + Hong Kong Transport Department + FL511 (FL, opt-in) + Freeway Bureau, MOTC (Taiwan) + DGT (Spain) + Houston TranStar (opt-in) + Autostrada del Brennero (IT, A22 stills) + USGS HIVIS (US stream and river stills) + Land Transport Authority (Singapore, data.gov.sg) + Street View fallback | `src/data/cctv.js`                                                                                                           | `/api/cctv`                                                                                                                  | 10s (active)                                                                                                                                                                          |
+| CCTV                                 | Austin + Caltrans (CA) + TfL London + Ontario 511 + Fintraffic (FI) + DriveBC (BC) + TxDOT (TX) + Estonia (Tallinn, Tarktee) + Live Traffic NSW + Open Calgary Open Data + Statens vegvesen (NO, stills + live HLS, Kartverket ground heights) + King County (WA) Open Data + WSDOT (WA) Open Data + Illinois DOT Gateway (IL) + NYC DOT TMC (opt-in) + City of Toronto RESCU + Catalonia (Servei Català de Trànsit) + Iceland (Vegagerðin / IRCA) + Luxembourg (CITA motorway stills) + Hong Kong Transport Department + FL511 (FL, opt-in) + Freeway Bureau, MOTC (Taiwan) + DGT (Spain) + Houston TranStar (opt-in) + Autostrada del Brennero (IT, A22 stills) + Auckland NZTA (opt-in) + USGS HIVIS (US stream and river stills) + Land Transport Authority (Singapore, data.gov.sg) + Street View fallback | `src/data/cctv.js`                                                                                                           | `/api/cctv`                                                                                                                  | 10s (active)                                                                                                                                                                          |
 | Radio                                | Radio Browser (public-domain station directory)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `src/data/radio.js`                                                                                                          | `/api/radio/stations`, `/api/radio/click/:uuid`                                                                              | 45 min directory refresh                                                                                                                                                              |
 | Transit 🚌                           | Operator GTFS-Realtime VehiclePositions (60 keyless feeds, 56 regions, `src/data/transitFeeds.js`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `src/layers/transit/` via `src/app/layers/transit.js`                                                                        | `/api/transit`                                                                                                               | 15s (poll + delayed playback)                                                                                                                                                         |
 | Rail 🚆                              | Live operator train positions (GPS, or station reports for Irish Rail) and trip updates, railway only (city-core rail is Transit's), with opt-in route packs built from static GTFS (19 keyless feeds, all on, 17 out of the box; `src/data/railFeeds.js`)                                                                                                                                                                                                                                                                                                                                                 | `src/layers/rail/` via `src/app/layers/rail.js`                                                                              | `/api/rail`                                                                                                                  | 15s (poll + delayed playback)                                                                                                                                                         |
@@ -8810,9 +8846,10 @@ second press cancels), placing clamped A/B markers; with both placed the layer r
 `/api/route?…&steps=1`, drapes the geometry as a `ClassificationType.BOTH`
 ground polyline with the annotation renderer's flowing-dash material (so it
 reads on the keyless terrain globe and on 3D tiles alike), and drops one white
-point primitive per intermediate maneuver. Those dots are anchored on the
-shared ground floor (`cachedGroundFloor` — the rendered mesh cell on the
-photoreal stack, the Re:Earth DEM cell on the keyless terrain stacks) and stay
+point primitive per intermediate maneuver. Those dots are anchored on a
+ground floor of the layer's own over the application's terrain service
+(`createApplicationDirections`; the DEM cell on every map stack, never a height
+read off a 3D tile, which would leave a dot in the air after a map switch) and stay
 hidden until their cell answers, so a route through Denver is not marked a
 kilometre and a half below the city. Clicking a dot opens a protected
 shared-host card with the instruction, the leg after it, and the next
@@ -9493,7 +9530,8 @@ header rather than the train) and display delay; reported speed and heading;
 the last reported stop status where no stops are known; and the vehicle id.
 
 **Camera.** A click on a train, moving or not, selects it and centres it
-once, keeping the camera's distance and angle (`src/data/clickSelect.js`);
+once, keeping the camera's distance and angle, or from far out turning the
+globe to bring it to the middle, seen from above (`src/data/clickSelect.js`);
 in the Cockpit that flight is refused with "Exit cockpit to fly to a train".
 A second click on the selected train, or its card's Follow (`trackById`),
 tracks it as a vessel is tracked: the camera follows the train's marker where
@@ -11194,8 +11232,17 @@ country or country code (or USA/UK) contains every word of the region, and a
 settlement or administrative area over a POI when both fit. Nearby results that
 fail that check are retried unbiased. After the region checks of both passes, a
 nearby place whose whole name is the query (one with a comma in it) comes next,
-then the unbiased name match. Invalid or wrapped bounds returned by providers
-are omitted rather than framing the wrong part of the globe.
+then the unbiased name match. When a match by name alone, nearby or not, passes
+over a first answer that is a settlement or country under another name
+("Cologne" for "Köln"), Photon is asked once more for local names, for at most
+two seconds and no later than 11 seconds into the search. The first answer is
+taken if it is called that there: by its whole name, by any part of it set off
+by "/" or " - ", or by its Latin part when other scripts stand beside it
+("Tanger طنجة"). If that request fails, the name match is returned but not
+cached. An unbiased retry made with a nearby match already in hand also ends 11
+seconds into the search, and that match is then returned. Invalid or wrapped
+bounds returned by providers are omitted rather than framing the wrong part of
+the globe.
 
 A location search that finds nothing, or fails, leaves the field open with the
 query still in it, focused and selected, so it can be corrected and resubmitted
@@ -12026,7 +12073,9 @@ on it.
   results are EXEMPT by decision (several have the same pathology from overseas
   territories; reframing a country is a product decision, not a bug fix), and an
   explicit `viewMode: 'overview'` ask bypasses the gate entirely so "show me an
-  overview of Hawaii" still frames the whole administrative area.
+  overview of Hawaii" still frames the whole administrative area. A searched city
+  or region that comes without a viewport is seen from 12 km or 400 km, as a
+  picked one is; an explicit `viewMode: 'close'` keeps 250 m.
 - **Viewport framing is antimeridian-safe.** `flyToViewportBounds` pads from the
   short-way-round longitude span and wraps the padded edges, so a dateline-
   crossing box stays its true width. Raw subtraction would inflate a 0.41° metro
@@ -12199,7 +12248,10 @@ on it.
   waypoints at most 150 m apart, splitting paths at 80 vertices. A cancellable
   preparation pass paints decoded tiles independently. Explicit enable starts
   acquisition immediately; camera gestures retain the 160 ms settle debounce,
-  but moveEnd starts the final view immediately. Detail acquisition runs alongside
+  but moveEnd starts the final view immediately. Between the camera's
+  moveStart and moveEnd, once roads are drawn, a view that changes loads at most every 5 s
+  (`MOVING_LOAD_INTERVAL`): a slow stretch of a drag passes the debounce, and
+  each load it started would replace the last unfinished. Detail acquisition runs alongside
   the major preview, using the same bounded tile cache. Once dots exist they stay
   alive until the detail snapshot replaces them, avoiding repeated preview picks.
   Status/flow and roads start
@@ -12721,7 +12773,10 @@ its paint loop. Camera deactivation destroys the decoder, and fatal playback
 errors revert to the labeled frame fallback. Camera changes clear the old panel
 frame. hls.js is imported only when an HLS camera starts. Two live sessions may
 coexist with at most eight independent consumer leases each; no-access lease
-expiry is 15 seconds. A viewer refused because every lease or session slot is
+expiry is 15 seconds. Opening a playlist needs the `hlsGrant` that
+`/api/cctv/sources` returns (one random value per server start); the camera
+source adds it to media URLs from the latest catalog read, and a playlist
+request without it gets 403 before any upstream pull. When a playlist answers 403 (a server restart issued a new grant), the player re-reads the catalog once and retries with the new grant; if that also fails the viewer shows the frame fallback. `/api/cctv/sources` stream payload `mediaUrl` for HLS cameras carries no grant; only the app's own `getMediaUrl` adds it. A viewer refused because every lease or session slot is
 taken gets 503 with `Retry-After: 2` and leaves the camera's health unchanged;
 so does its frame fallback, since an HLS camera without a snapshot has no frame
 of its own. That viewer's panel badge reads FALLBACK · DEGRADED and its meta
