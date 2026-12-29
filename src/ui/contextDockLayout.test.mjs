@@ -1,6 +1,7 @@
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { resolvePaletteColors } from '../testSupport/cssPalette.mjs';
 import { isCyberMapThemeActive, isCyberSonarActive } from '../cyberSonar.js';
 import { placeContextDockTop } from './contextDockTop.js';
 import { readStylesheet } from '../testSupport/readStylesheet.mjs';
@@ -18,6 +19,7 @@ function fixture(t) {
   const css = styleFixture(
     t,
     [
+      'tokens',
       'foundation',
       'overlays',
       'locale-picker',
@@ -575,7 +577,7 @@ test('expanding Context cancels its gutter shift and keeps the panel finish', (t
 test('Context keeps its header in view while its cards scroll, with the search field under it', (t) => {
   const css = styleFixture(
     t,
-    ['controls', 'context-dock'],
+    ['tokens', 'controls', 'context-dock'],
     `<section id="global-context-panel" class="ui-panel panel-collapsible">
       <div class="global-context-panel-inner ui-scroll">
         <div class="ui-panel__head panel-header"></div>
@@ -592,7 +594,10 @@ test('Context keeps its header in view while its cards scroll, with the search f
   assert.equal(head.backgroundColor, css('.context-mini-foot').backgroundColor);
   // ...and over the panel's top padding, where cards would show above it.
   assert.match(head.boxShadow, /\b0(px)? -24px 0(px)? 24px\b/);
-  assert.match(head.boxShadow, /rgba\(12, 12, 20, 0\.96\)/);
+  assert.match(
+    resolvePaletteColors(head.boxShadow),
+    /rgba\(12, 12, 20, 0\.96\)/,
+  );
   assert.ok(Number(head.zIndex) > Number(search.zIndex));
   // The search field stops right under the header instead of behind it.
   assert.equal(search.position, 'sticky');
@@ -607,7 +612,7 @@ test('Context keeps its header in view while its cards scroll, with the search f
 test('without its search field, Context scrolls a focused card just below the header', (t) => {
   const css = styleFixture(
     t,
-    ['controls', 'context-dock'],
+    ['tokens', 'controls', 'context-dock'],
     `<section id="global-context-panel" class="ui-panel panel-collapsible">
       <div class="global-context-panel-inner ui-scroll">
         <div class="ui-panel__head panel-header"></div>
@@ -621,4 +626,42 @@ test('without its search field, Context scrolls a focused card just below the he
     padding,
   );
   assert.doesNotMatch(padding, /34px/);
+});
+
+test('a layer card reserves the folded height while loading or empty', (t) => {
+  const css = styleFixture(
+    t,
+    ['entity-card'],
+    '<div class="view-context__cards"><div class="layer-card"></div></div>',
+  );
+  const card = css('.layer-card');
+  assert.equal(card.getPropertyValue('min-block-size'), '5.1375rem');
+  assert.equal(card.boxSizing, 'border-box');
+});
+
+test('the place name reserves two lines and clamps longer names there', (t) => {
+  const css = styleFixture(
+    t,
+    ['entity-card', 'context-dock', 'mobile-shell'],
+    '<h3 class="view-context__title view-context__title--place"><span>This view</span></h3>',
+  );
+  const name = css('.view-context__title--place > span');
+  const lineHeight = Number(name.lineHeight);
+  assert.ok(lineHeight > 0, name.lineHeight);
+  assert.equal(name.getPropertyValue('block-size'), `${2 * lineHeight}em`);
+  assert.equal(name.getPropertyValue('line-clamp'), '2');
+  assert.equal(name.overflow, 'hidden');
+});
+
+test('the idle Overhead range is dimmed and point weather reserves its loaded height', (t) => {
+  const css = styleFixture(
+    t,
+    ['entity-card'],
+    '<div class="view-context__radius--idle"></div><div class="view-context__weather-point"></div>',
+  );
+  const range = css('.view-context__radius--idle');
+  assert.equal(range.opacity, '0.4');
+  assert.notEqual(range.visibility, 'hidden');
+  const point = css('.view-context__weather-point');
+  assert.equal(point.getPropertyValue('min-block-size'), '4.33125rem');
 });
